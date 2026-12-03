@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="记工本">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" sizes="180x180" href="AppIcon180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="AppIcon192.png">
+<title>记工本 · 工人考勤与工资</title>
+<style>
+:root{
+  --bg:#f2f4f7;
+  --card:#ffffff;
+  --ink:#101828;
+  --ink2:#475467;
+  --muted:#98a2b3;
+  --line:#e4e7ec;
+  --primary:#175cd3;
+  --primary-soft:#eef4ff;
+  --ok:#067647;
+  --ok-soft:#ecfdf3;
+  --warn:#b54708;
+  --tab-h:60px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  background:var(--bg);color:var(--ink);font-size:16px;line-height:1.45;
+  padding-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 12px);
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select{font-family:inherit;font-size:inherit;color:inherit}
+
+/* ---------- 顶部 ---------- */
+.top{
+  position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);
+  backdrop-filter:saturate(180%) blur(12px);-webkit-backdrop-filter:saturate(180%) blur(12px);
+  border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top);
+}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 6px;gap:8px}
+.brand{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.08em}
+.daynav{display:flex;align-items:center;gap:6px;padding:0 10px 10px}
+.navbtn{width:38px;height:38px;border-radius:10px;background:#f8f9fb;border:1px solid var(--line);
+  display:grid;place-items:center;font-size:18px;color:var(--ink2);flex:0 0 auto}
+.navbtn:active{background:#eef0f4}
+.datewrap{position:relative;flex:1;min-width:0}
+.datebtn{width:100%;height:38px;border-radius:10px;background:#f8f9fb;border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px}
+.datebtn svg{opacity:.45}
+#dateInput,#monthInput{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;padding:0;margin:0;color:transparent;background:transparent}
+.totalchip{flex:0 0 auto;height:38px;padding:0 12px;border-radius:10px;background:var(--primary-soft);
+  color:var(--primary);font-weight:700;font-size:14px;display:flex;align-items:center;gap:5px;min-width:74px;justify-content:center}
+.totalchip.zero{background:#f8f9fb;color:var(--muted);font-weight:500}
+
+/* ---------- 主体 ---------- */
+main{padding:12px 14px 0;max-width:640px;margin:0 auto}
+.hint{font-size:13px;color:var(--muted);margin:2px 2px 10px;line-height:1.5}
+.card{background:var(--card);border-radius:14px;box-shadow:0 1px 2px rgba(16,24,40,.05);overflow:hidden}
+.card + .card{margin-top:12px}
+.cardhead{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 12px;gap:10px}
+.cardhead h2{margin:0;font-size:15px;font-weight:700;letter-spacing:.01em}
+
+/* 工人行 */
+.wrow{padding:12px 14px 14px;border-top:1px solid #f2f4f7}
+.wrow:first-child{border-top:0}
+.wtop{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:9px}
+.wname{font-size:17px;font-weight:600;letter-spacing:.01em;display:flex;align-items:center}
+.wright{display:flex;align-items:baseline;gap:8px;flex:0 0 auto}
+.wrate{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.wval{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+.wval.on{color:var(--primary);font-weight:700}
+.chips{display:flex;gap:7px}
+.chip{flex:1;height:44px;border-radius:10px;background:#f8f9fb;border:1px solid var(--line);
+  font-size:15px;font-weight:600;color:var(--ink2);transition:transform .08s ease,background .12s ease}
+.chip:active{transform:scale(.96)}
+.chip.on{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 2px 8px rgba(23,92,211,.28)}
+.chip.custom{font-size:14px;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.rest.on{background:#dc6803;border-color:#dc6803;color:#fff;box-shadow:0 2px 8px rgba(220,104,3,.26)}
+.wval.rest{color:#b54708;font-weight:700}
+/* 锁定 */
+.lockbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;
+  border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:10px;transition:background .15s ease,border-color .15s ease}
+.lockbar.on{background:#fffaeb;border-color:#fedf89}
+.locktxt{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink2)}
+.locktxt svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.lockbar.on .locktxt{color:#93370d;font-weight:600}
+.lockbtn{height:34px;padding:0 15px;border-radius:9px;background:var(--primary);color:#fff;font-size:14px;font-weight:700;flex:0 0 auto}
+.lockbar.on .lockbtn{background:#fff;border:1px solid #fec84b;color:#93370d}
+.chips.locked .chip{opacity:.55;box-shadow:none}
+.chips.locked .chip.on{opacity:.72}
+.btn:disabled{opacity:.4}
+.chip .u{font-size:12px;font-weight:500;opacity:.6;margin-left:3px}
+
+/* 操作按钮 */
+.actions{display:flex;gap:10px;padding:14px}
+.btn{flex:1;height:46px;border-radius:12px;font-weight:700;font-size:15px;display:flex;align-items:center;
+  justify-content:center;gap:6px;border:1px solid transparent;transition:transform .08s ease}
+.btn:active{transform:scale(.985)}
+.btn.primary{background:var(--primary);color:#fff;box-shadow:0 4px 14px rgba(23,92,211,.22)}
+.btn.ghost{background:#fff;border-color:var(--line);color:var(--ink2)}
+.btn.soft{background:#f8f9fb;color:var(--ink2)}
+.btn.danger{background:#fef3f2;color:#b42318}
+
+/* 明细 */
+.daycard{padding:14px 16px;border-top:1px solid #f2f4f7;display:flex;gap:12px;align-items:flex-start}
+.daycard:first-of-type{border-top:0}
+.daycard:active{background:#fafbfc}
+.dc-left{flex:0 0 86px}
+.dc-date{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.dc-wd{font-size:12px;color:var(--muted);margin-top:2px}
+.dc-mid{flex:1;min-width:0;font-size:13px;color:var(--ink2);line-height:1.6}
+.dc-mid b{font-weight:600;color:var(--ink)}
+.dc-total{flex:0 0 auto;font-size:15px;font-weight:700;color:var(--primary);font-variant-numeric:tabular-nums;padding-top:1px}
+.dc-total.zero{color:var(--muted)}
+
+/* 汇总 */
+.months{display:flex;align-items:center;gap:6px;padding:0 14px 12px}
+.months .datebtn{font-size:15px}
+.stats{display:flex;gap:10px;padding:0 14px 14px}
+.stat{flex:1;background:#f8f9fb;border-radius:12px;padding:11px 12px}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-size:21px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:1px;letter-spacing:-.01em}
+.stat .v small{font-size:12px;font-weight:600;color:var(--muted);margin-left:2px}
+
+table.sum{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.sum th{font-size:12px;font-weight:600;color:var(--muted);text-align:right;padding:8px 16px;background:#fafbfc;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+table.sum th:first-child{text-align:left}
+table.sum td{padding:11px 16px;text-align:right;font-size:15px;border-bottom:1px solid #f2f4f7}
+table.sum td:first-child{text-align:left;font-weight:600}
+table.sum tr:last-child td{border-bottom:0}
+table.sum tr.total td{background:#fafbfc;font-weight:800;font-size:15px;border-top:1px solid var(--line)}
+table.sum tr[data-worker]{cursor:pointer}
+table.sum tr[data-worker]:active td{background:#f8f9fb}
+.rowchev{color:#c4c9d4;font-weight:400;margin-left:6px;font-size:16px}
+.cn{color:var(--muted);font-weight:400;font-size:13px}
+
+/* 设置 */
+.setrow{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid #f2f4f7}
+.setrow:first-child{border-top:0}
+.setrow input.name{flex:1;min-width:0;height:42px;border-radius:9px;border:1px solid var(--line);padding:0 10px;font-size:15px;background:#fff}
+.setrow .ratewrap{position:relative;flex:0 0 96px}
+.setrow .ratewrap span{position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--muted)}
+.setrow input.rate{width:100%;height:42px;border-radius:9px;border:1px solid var(--line);padding:0 8px 0 22px;font-size:15px;background:#fff;text-align:right;font-variant-numeric:tabular-nums}
+.setrow .del{width:36px;height:36px;border-radius:9px;color:#b42318;background:#fef3f2;display:grid;place-items:center;flex:0 0 auto;font-size:18px}
+.note{font-size:12px;color:var(--muted);padding:0 16px 14px;line-height:1.6}
+
+/* 底部导航 */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;
+  background:rgba(255,255,255,.96);backdrop-filter:saturate(180%) blur(12px);-webkit-backdrop-filter:saturate(180%) blur(12px);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tab{flex:1;height:var(--tab-h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-size:11px;font-weight:600;color:var(--muted)}
+.tab svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tab.active{color:var(--primary)}
+
+/* 空状态 */
+.empty{padding:40px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.7}
+
+/* 工人出勤日历 */
+.sheet.cal{padding-bottom:calc(12px + env(safe-area-inset-bottom));max-height:84vh;max-height:84dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.calhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.caltitle{flex:1;text-align:center;line-height:1.3;min-width:0}
+.caltitle b{display:block;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.caltitle span{font-size:12px;color:var(--muted)}
+.calstats{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:10px}
+.calstats span{background:#f8f9fb;border-radius:999px;padding:4px 10px;font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.calstats b{font-weight:700;color:var(--ink)}
+.calweek,.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px 4px}
+.calweek div{text-align:center;font-size:11px;color:var(--muted);padding-bottom:3px}
+.calgrid{margin-bottom:10px}
+.cell{position:relative;height:46px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:600;color:var(--ink2);background:#fff;border:1px solid transparent;
+  line-height:1;font-variant-numeric:tabular-nums}
+.cell.two{padding-bottom:11px}
+.cell .calsub{position:absolute;left:0;right:0;bottom:4px;text-align:center;margin:0;
+  font-size:9.5px;font-weight:600;line-height:1;opacity:.85}
+.cell.off{background:transparent;pointer-events:none;border-color:transparent}
+.cell.work{background:var(--primary);color:#fff}
+.cell.part{background:var(--primary-soft);color:var(--primary);border-color:#cfe0ff}
+.cell.rest{background:#fffaeb;color:#93370d;border-color:#fedf89}
+.cell.blank{color:var(--muted);font-weight:500}
+.cell.today{box-shadow:inset 0 0 0 1.5px rgba(16,24,40,.75)}
+.callegend{display:flex;gap:12px;justify-content:center;font-size:11px;color:var(--muted);margin-bottom:10px;flex-wrap:wrap}
+.callegend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+
+/* toast */
+#toast{position:fixed;left:50%;bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 22px);transform:translate(-50%,14px);
+  background:#101828;color:#fff;font-size:14px;font-weight:500;padding:10px 18px;border-radius:999px;
+  opacity:0;pointer-events:none;transition:all .22s ease;z-index:60;max-width:88vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+.hidden{display:none !important}
+
+/* 自定义小时 底部弹层 */
+.mask{position:fixed;inset:0;background:rgba(16,24,40,.45);z-index:80;opacity:0;pointer-events:none;transition:opacity .2s ease}
+.mask.show{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:90;background:#fff;border-radius:20px 20px 0 0;
+  padding:8px 18px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(16,24,40,.16);
+  transform:translateY(102%);transition:transform .28s cubic-bezier(.32,.72,0,1)}
+.sheet.show{transform:translateY(0)}
+.grab{width:38px;height:4px;background:#e4e7ec;border-radius:2px;margin:6px auto 16px}
+.sheet h3{margin:0;font-size:17px;font-weight:700}
+.sheet .sub{font-size:13px;color:var(--muted);margin:3px 0 16px}
+.hinput{display:flex;align-items:center;justify-content:center;gap:8px;background:#f8f9fb;border:1px solid var(--line);border-radius:14px;padding:8px 10px}
+.hinput input{width:96px;border:0;background:transparent;text-align:right;font-size:32px;font-weight:800;outline:none;
+  font-variant-numeric:tabular-nums;padding:0;-moz-appearance:textfield;appearance:textfield}
+.hinput input::-webkit-outer-spin-button,.hinput input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.hinput .unit{font-size:15px;color:var(--muted);font-weight:600;margin-right:2px}
+.stepper{width:42px;height:42px;border-radius:11px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;
+  font-size:20px;font-weight:600;color:var(--ink2);flex:0 0 auto}
+.stepper:active{background:#eef0f4}
+.quick{display:flex;gap:7px;margin-top:12px}
+.quick button{flex:1;height:40px;border-radius:9px;background:#f8f9fb;border:1px solid var(--line);
+  font-size:14px;font-weight:600;color:var(--ink2)}
+.quick button.on{background:var(--primary-soft);border-color:#b2ccff;color:var(--primary)}
+.convert{font-size:13px;color:var(--ink2);text-align:center;margin:14px 0 16px;min-height:19px}
+.convert b{color:var(--primary);font-size:15px}
+.sheetacts{display:flex;gap:10px}
+.setrow .lbl{flex:1;font-size:15px}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="topbar">
+    <div class="brand" id="brandLabel">记 工 本</div>
+    <div class="brand" id="todayHint"></div>
+  </div>
+  <div class="daynav" id="daynav">
+    <button class="navbtn" id="prevDay" aria-label="前一天">‹</button>
+    <div class="datewrap">
+      <button class="datebtn" id="dateBtn">
+        <span id="dateLabel">今天</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <input type="date" id="dateInput">
+    </div>
+    <button class="navbtn" id="nextDay" aria-label="后一天">›</button>
+    <div class="totalchip zero" id="dayTotal">未记录</div>
+  </div>
+</header>
+
+<main>
+  <!-- 记工 -->
+  <section id="view-entry">
+    <div class="lockbar on" id="lockBar">
+      <div class="locktxt">
+        <svg id="lockIcon" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>
+        <span id="lockText">已锁定 · 防止误触</span>
+      </div>
+      <button class="lockbtn" id="lockBtn">解锁</button>
+    </div>
+    <div class="hint" id="entryHint">点「半天 / 一天 / 休息」记工，点错了再点一次取消；几小时就点「自定义」。</div>
+    <div class="card"><div id="workerList"></div></div>
+    <div class="actions">
+      <button class="btn ghost" id="fillAll" disabled>全部一天</button>
+      <button class="btn primary" id="copyDay">复制文字</button>
+    </div>
+  </section>
+
+  <!-- 明细 -->
+  <section id="view-list" class="hidden">
+    <div class="hint">按日期倒序，点某一天可以回去修改。</div>
+    <div class="card" id="listCard"></div>
+  </section>
+
+  <!-- 汇总 -->
+  <section id="view-sum" class="hidden">
+    <div class="hint">点某一行，看这个人每天的上班 / 休息情况。</div>
+    <div class="card">
+      <div class="cardhead" style="padding-bottom:0"><h2>月度汇总</h2></div>
+      <div class="months">
+        <button class="navbtn" id="prevMonth">‹</button>
+        <div class="datewrap">
+          <button class="datebtn" id="monthBtn"><span id="monthLabel">2026年12月</span></button>
+          <input type="month" id="monthInput">
+        </div>
+        <button class="navbtn" id="nextMonth">›</button>
+      </div>
+      <div class="stats" id="statsBox"></div>
+      <div id="sumTableWrap"></div>
+    </div>
+    <div class="actions">
+      <button class="btn soft" id="exportCsv">导出 Excel</button>
+      <button class="btn ghost" id="copyMonth">复制汇总</button>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section id="view-set" class="hidden">
+    <div class="hint">填上日薪，汇总里就会自动算工资；不填就只统计工日。</div>
+    <div class="card">
+      <div class="cardhead"><h2>计工规则</h2></div>
+      <div class="setrow">
+        <div class="lbl">一天算几小时</div>
+        <div class="ratewrap" style="flex:0 0 84px">
+          <input class="rate" id="hpdInput" type="number" inputmode="decimal" min="1" max="24" step="0.5" style="text-align:center;padding:0">
+        </div>
+        <span class="cn">小时</span>
+      </div>
+      <div class="note" id="hpdNote"></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><h2>工人名单</h2><span class="cn" id="wcount"></span></div>
+      <div id="setList"></div>
+    </div>
+    <div class="actions"><button class="btn primary" id="addWorker">添加工人</button></div>
+
+    <div class="card">
+      <div class="cardhead"><h2>数据</h2></div>
+      <div class="actions" style="padding:0 14px 14px">
+        <button class="btn soft" id="backup">备份数据</button>
+        <button class="btn soft" id="restore">恢复数据</button>
+        <button class="btn soft hidden" id="pasteRestore">粘贴恢复</button>
+      </div>
+      <div class="note" id="backupNote">数据存在这台手机上（浏览器本地）。换手机或清理浏览器前，先点「备份数据」把一串文字存到备忘录里。</div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar">
+  <button class="tab active" data-view="entry">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+    <span>记工</span>
+  </button>
+  <button class="tab" data-view="list">
+    <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+    <span>明细</span>
+  </button>
+  <button class="tab" data-view="sum">
+    <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+    <span>汇总</span>
+  </button>
+  <button class="tab" data-view="set">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.6 1.6 0 00-1.8-.3 1.6 1.6 0 00-1 1.5V21a2 2 0 11-4 0v-.1A1.6 1.6 0 008 19.4a1.6 1.6 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.6 1.6 0 00.3-1.8 1.6 1.6 0 00-1.5-1H2a2 2 0 110-4h.1A1.6 1.6 0 004.6 8a1.6 1.6 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.6 1.6 0 001.8.3H9a1.6 1.6 0 001-1.5V2a2 2 0 114 0v.1a1.6 1.6 0 001 1.5 1.6 1.6 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.6 1.6 0 00-.3 1.8V9a1.6 1.6 0 001.5 1H22a2 2 0 110 4h-.1a1.6 1.6 0 00-1.5 1z"/></svg>
+    <span>设置</span>
+  </button>
+</nav>
+
+<div class="mask" id="mask"></div>
+<div class="sheet" id="sheet">
+  <div class="grab"></div>
+  <h3 id="sheetTitle">记小时</h3>
+  <div class="sub" id="sheetSub">一天按 8 小时折算</div>
+  <div class="hinput">
+    <button class="stepper" id="hMinus" aria-label="减半小时">−</button>
+    <input type="number" id="hInput" inputmode="decimal" min="0" max="24" step="0.5" placeholder="0">
+    <span class="unit">小时</span>
+    <button class="stepper" id="hPlus" aria-label="加半小时">+</button>
+  </div>
+  <div class="quick" id="hQuick">
+    <button data-h="4">4 小时</button>
+    <button data-h="6">6 小时</button>
+    <button data-h="8">8 小时</button>
+    <button data-h="10">10 小时</button>
+    <button data-h="12">12 小时</button>
+  </div>
+  <div class="convert" id="hConvert"></div>
+  <div class="sheetacts">
+    <button class="btn ghost" id="hClear">清除</button>
+    <button class="btn primary" id="hOk">确定</button>
+  </div>
+</div>
+
+<div class="mask" id="calMask"></div>
+<div class="sheet cal" id="calSheet">
+  <div class="grab"></div>
+  <div class="calhead">
+    <button class="navbtn" id="calPrev" aria-label="上个月">‹</button>
+    <div class="caltitle">
+      <b id="calName">出勤</b>
+      <span id="calMonth">2026年12月</span>
+    </div>
+    <button class="navbtn" id="calNext" aria-label="下个月">›</button>
+  </div>
+  <div class="calstats" id="calStats"></div>
+  <div class="calweek"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
+  <div class="calgrid" id="calGrid"></div>
+  <div class="callegend">
+    <span><i style="background:#175cd3"></i>上班</span>
+    <span><i style="background:#eef4ff;border:1px solid #cfe0ff"></i>半天/几小时</span>
+    <span><i style="background:#fffaeb;border:1px solid #fedf89"></i>休息</span>
+    <span><i style="background:#f2f4f7"></i>未记</span>
+  </div>
+  <button class="btn ghost" id="calClose" style="width:100%">关闭</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  var KEY = 'gongshi_v1';
+  // 原生 App（WKWebView）桥接；浏览器里为 false
+  var NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gongji);
+  var lastBackupAt = 0;
+  function nativeCall(msg){ try{ window.webkit.messageHandlers.gongji.postMessage(msg); }catch(e){} }
+  var DEFAULT_NAMES = ['王辰光','张连旺','田仲双','二樊','杨柳军','张如松'];
+  var DEFAULT_HPD = 9;
+  var UNITS = [[0.5,'半天'],[1,'一天']];
+
+  var $ = function(s){ return document.querySelector(s); };
+  var el = {
+    dateLabel:$('#dateLabel'), dateInput:$('#dateInput'), dateBtn:$('#dateBtn'),
+    prevDay:$('#prevDay'), nextDay:$('#nextDay'), dayTotal:$('#dayTotal'),
+    workerList:$('#workerList'), fillAll:$('#fillAll'), copyDay:$('#copyDay'),
+    listCard:$('#listCard'),
+    monthLabel:$('#monthLabel'), monthInput:$('#monthInput'), prevMonth:$('#prevMonth'), nextMonth:$('#nextMonth'),
+    statsBox:$('#statsBox'), sumTableWrap:$('#sumTableWrap'), exportCsv:$('#exportCsv'), copyMonth:$('#copyMonth'),
+    setList:$('#setList'), addWorker:$('#addWorker'), wcount:$('#wcount'), hpdInput:$('#hpdInput'),
+    backup:$('#backup'), restore:$('#restore'), pasteRestore:$('#pasteRestore'),
+    toast:$('#toast'), entryHint:$('#entryHint'), todayHint:$('#todayHint'), brandLabel:$('#brandLabel'),
+    sheet:$('#sheet'), mask:$('#mask'), sheetTitle:$('#sheetTitle'), sheetSub:$('#sheetSub'),
+    hInput:$('#hInput'), hConvert:$('#hConvert'), hQuick:$('#hQuick'), hMinus:$('#hMinus'), hPlus:$('#hPlus'),
+    hOk:$('#hOk'), hClear:$('#hClear'),
+    lockBar:$('#lockBar'), lockText:$('#lockText'), lockBtn:$('#lockBtn'), lockIcon:$('#lockIcon'),
+    calMask:$('#calMask'), calSheet:$('#calSheet'), calName:$('#calName'), calMonth:$('#calMonth'),
+    calStats:$('#calStats'), calGrid:$('#calGrid'), calPrev:$('#calPrev'), calNext:$('#calNext'), calClose:$('#calClose')
+  };
+
+  /* ---------------- 数据 ---------------- */
+  function uid(){ return 'w' + Math.random().toString(36).slice(2,8) + Date.now().toString(36).slice(-3); }
+
+  function load(){
+    try{
+      var raw = localStorage.getItem(KEY);
+      if(raw){
+        var s = JSON.parse(raw);
+        if(s && Array.isArray(s.workers)){
+          s.days = s.days || {};
+          // 没手动改过「一天几小时」的，统一用默认值（老数据也能升级）
+          if(!s.hpdTouched || !s.hpd) s.hpd = DEFAULT_HPD;
+          return s;
+        }
+      }
+    }catch(e){}
+    // 原生 App：浏览器本地存储被清空时，用 App 内的自动备份兜底恢复
+    try{
+      var nb = window.__NATIVE_BACKUP__;
+      if(nb && Array.isArray(nb.workers)){
+        nb.days = nb.days || {};
+        if(!nb.hpdTouched || !nb.hpd) nb.hpd = DEFAULT_HPD;
+        return nb;
+      }
+    }catch(e){}
+    return { workers: DEFAULT_NAMES.map(function(n){ return {id:uid(), name:n, rate:0}; }), days:{}, hpd:DEFAULT_HPD };
+  }
+  var state = load();
+  function save(){
+    try{ localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch(e){ toast('保存失败：浏览器存储空间不足'); }
+    // 原生 App 内每次改动都同步写一份备份文件（iCloud 备份会带上它）
+    if(NATIVE) nativeCall({action:'backup', data: JSON.stringify(state)});
+  }
+
+  /* ---------------- 日期 ---------------- */
+  function pad(n){ return n<10 ? '0'+n : ''+n; }
+  function ds(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+  function pd(s){ var a=s.split('-').map(Number); return new Date(a[0], a[1]-1, a[2]); }
+  function todayStr(){ return ds(new Date()); }
+  function weekday(s){ return '日一二三四五六'[pd(s).getDay()]; }
+  function dateLabel(s){
+    var d = pd(s), t = todayStr();
+    var tag = '';
+    if(s === t) tag = '· 今天';
+    else if(s === ds(new Date(Date.now()-864e5))) tag = '· 昨天';
+    else if(s === ds(new Date(Date.now()+864e5))) tag = '· 明天';
+    return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+weekday(s)+(tag?' '+tag:'');
+  }
+  function shortDate(s){ var d=pd(s); return (d.getMonth()+1)+'月'+d.getDate()+'日'; }
+  function fmtU(v){ return String(Math.round(v*100)/100); }
+  function fmtH(h){ return String(Math.round(h*10)/10); }
+  function hpd(){ var n = Number(state.hpd); return (n>0 && n<=24) ? n : DEFAULT_HPD; }
+  // 记录值：数字=工日；{h:小时}=自定义工时；{r:1}=休息
+  function hOf(e){ return (e && typeof e === 'object' && e.h != null) ? Number(e.h) : null; }
+  function rOf(e){ return !!(e && typeof e === 'object' && e.r); }
+  function uOf(e){
+    if(e == null) return 0;
+    if(typeof e === 'number') return e;
+    if(rOf(e)) return 0;
+    var h = hOf(e); return h == null ? 0 : h / hpd();
+  }
+  function esc(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  var cur = todayStr();     // 记工页当前日期
+  var month = cur.slice(0,7); // 汇总页当前月份
+  var view = 'entry';
+
+  /* ---------------- 通用 ---------------- */
+  var toastTimer = null;
+  function toast(msg){
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.toast.classList.remove('show'); }, 1900);
+  }
+  function buzz(ms){ if(NATIVE){ nativeCall({action:'haptic'}); return; }
+    if(navigator.vibrate) try{ navigator.vibrate(ms||8); }catch(e){} }
+
+  function dayRec(d){ return state.days[d] || {}; }
+  function dayTotal(d){
+    var rec = state.days[d]; if(!rec) return 0;
+    return state.workers.reduce(function(s,w){ return s + uOf(rec[w.id]); }, 0);
+  }
+  function workerById(id){
+    for(var i=0;i<state.workers.length;i++) if(state.workers[i].id===id) return state.workers[i];
+    return null;
+  }
+
+  /* ---------------- 记工页 ---------------- */
+  function renderEntry(){
+    var rec = dayRec(cur);
+    var total = dayTotal(cur);
+
+    el.dateLabel.textContent = dateLabel(cur);
+    el.dateInput.value = cur;
+    el.dayTotal.textContent = total ? fmtU(total)+' 天' : '未记录';
+    el.dayTotal.classList.toggle('zero', !total);
+    el.todayHint.textContent = cur === todayStr() ? '' : '正在补记';
+
+    if(!state.workers.length){
+      el.workerList.innerHTML = '<div class="empty">还没有工人。<br>去「设置」里添加，或点下面按钮导入默认名单。<br><br><button class="btn primary" style="max-width:180px;margin:0 auto" onclick="document.querySelector(\'[data-view=set]\').click()">去设置</button></div>';
+      el.fillAll.classList.add('hidden'); el.copyDay.classList.add('hidden');
+      return;
+    }
+    el.fillAll.classList.remove('hidden'); el.copyDay.classList.remove('hidden');
+
+    var html = state.workers.map(function(w){
+      var ent = rec[w.id];
+      var v = uOf(ent), h = hOf(ent), custom = (h != null), rest = rOf(ent);
+      var chips = UNITS.map(function(u){
+        var on = (!custom && !rest && v === u[0]);
+        return '<button class="chip'+(on?' on':'')+'" data-id="'+w.id+'" data-u="'+u[0]+'">'+u[1]+'</button>';
+      }).join('');
+      chips += '<button class="chip rest'+(rest?' on':'')+'" data-id="'+w.id+'" data-rest="1">休息</button>';
+      chips += '<button class="chip'+(custom?' on':'')+'" data-id="'+w.id+'" data-custom="1">'
+        + (custom ? fmtH(h)+'小时' : '自定义') + '</button>';
+      var val = rest ? '<span class="wval rest">休息</span>'
+        : '<span class="wval'+(v?' on':'')+'">'+(custom ? fmtH(h)+' 小时' : (v? fmtU(v)+' 天' : '—'))+'</span>';
+      return '<div class="wrow">'
+        + '<div class="wtop">'
+        +   '<div class="wname">'+esc(w.name)+'</div>'
+        +   '<div class="wright">'
+        +     (w.rate ? '<span class="wrate">¥'+w.rate+'/天</span>' : '')
+        +     val
+        +   '</div>'
+        + '</div>'
+        + '<div class="chips">'+chips+'</div>'
+        + '</div>';
+    }).join('');
+    el.workerList.innerHTML = html;
+    applyLock();
+  }
+
+  /* ---------------- 每日锁定 ---------------- */
+  var unlocked = false, lockTimer = null, LOCK_IDLE = 90000;
+  function applyLock(){
+    var locked = !unlocked;
+    el.workerList.classList.toggle('locked', locked);
+    [].forEach.call(el.workerList.querySelectorAll('.chips'), function(c){
+      c.classList.toggle('locked', locked);
+    });
+    el.lockBar.classList.toggle('on', !locked);
+    el.lockText.textContent = locked ? '已锁定 · 防止误触' : '已解锁 · 可以修改';
+    el.lockBtn.textContent = locked ? '解锁' : '锁定';
+    el.fillAll.disabled = locked;
+    el.lockIcon.innerHTML = locked
+      ? '<rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 018 0v3"/>'
+      : '<rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 017.5-1.6"/>';
+  }
+  function lockNow(){ unlocked = false; clearTimeout(lockTimer); applyLock(); }
+  function armLock(){
+    clearTimeout(lockTimer);
+    lockTimer = setTimeout(function(){
+      if(unlocked){ unlocked = false; applyLock(); toast('闲置一会儿，已自动锁定'); }
+    }, LOCK_IDLE);
+  }
+  el.lockBtn.addEventListener('click', function(){
+    if(unlocked){ lockNow(); toast('已锁定'); }
+    else { unlocked = true; applyLock(); armLock(); buzz(10); toast('已解锁，可以改工了'); }
+  });
+  document.addEventListener('visibilitychange', function(){ if(document.hidden) lockNow(); });
+
+  el.workerList.addEventListener('click', function(e){
+    if(!unlocked){ toast('先点上方「解锁」才能修改'); buzz(20); return; }
+    var cbtn = e.target.closest('[data-custom]');
+    if(cbtn){ openSheet(workerById(cbtn.getAttribute('data-id'))); return; }
+    var rbtn = e.target.closest('[data-rest]');
+    if(rbtn){
+      var rid = rbtn.getAttribute('data-id');
+      var rrec = state.days[cur] || (state.days[cur] = {});
+      if(rOf(rrec[rid])) delete rrec[rid]; else rrec[rid] = { r:1 };
+      if(!Object.keys(rrec).length) delete state.days[cur];
+      save(); renderEntry(); armLock(); buzz(8);
+      return;
+    }
+    var btn = e.target.closest('.chip');
+    if(!btn) return;
+    var id = btn.getAttribute('data-id');
+    var u = Number(btn.getAttribute('data-u'));
+    var rec = state.days[cur] || (state.days[cur] = {});
+    if(uOf(rec[id]) === u && hOf(rec[id]) == null) delete rec[id]; else rec[id] = u;
+    if(!Object.keys(rec).length) delete state.days[cur];
+    save(); renderEntry(); armLock(); buzz(8);
+  });
+
+  el.fillAll.addEventListener('click', function(){
+    if(!unlocked){ toast('先点上方「解锁」才能修改'); return; }
+    var rec = state.days[cur] || (state.days[cur] = {});
+    var changed = 0;
+    state.workers.forEach(function(w){
+      if(!rec[w.id]){ rec[w.id] = 1; changed++; }
+    });
+    if(!changed){ toast('今天都已经记过了'); return; }
+    save(); renderEntry(); armLock(); buzz(12);
+    toast('已把 '+changed+' 人记为一天，可单独改');
+  });
+
+  /* ---------------- 自定义小时弹层 ---------------- */
+  var sheetW = null;
+  function openSheet(w){
+    if(!w) return;
+    sheetW = w;
+    var h = hOf(dayRec(cur)[w.id]);
+    el.sheetTitle.textContent = w.name + ' · 记小时';
+    el.sheetSub.textContent = '一天按 ' + hpd() + ' 小时折算';
+    el.hInput.value = (h == null) ? '' : fmtH(h);
+    updateConvert();
+    el.mask.classList.add('show'); el.sheet.classList.add('show');
+    syncSheetPos();
+  }
+  function closeSheet(){
+    el.mask.classList.remove('show'); el.sheet.classList.remove('show');
+    el.sheet.style.bottom = '0px';
+    if(document.activeElement === el.hInput) el.hInput.blur();
+    sheetW = null;
+  }
+  // iOS 键盘弹出时把弹层顶到键盘上方
+  function syncSheetPos(){
+    if(!window.visualViewport) return;
+    var vv = window.visualViewport;
+    var kb = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
+    var open = el.sheet.classList.contains('show');
+    el.sheet.style.bottom = Math.round(open ? kb : 0) + 'px';
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', syncSheetPos);
+    window.visualViewport.addEventListener('scroll', syncSheetPos);
+  }
+  function updateConvert(){
+    var h = Number(el.hInput.value);
+    if(!h || h <= 0 || h > 24){
+      el.hConvert.innerHTML = '填 0.5 - 24 之间的小时数';
+      syncQuick(); return;
+    }
+    el.hConvert.innerHTML = '= <b>' + fmtU(Math.round(h / hpd() * 100) / 100) + '</b> 个工（一天按 ' + hpd() + ' 小时）';
+    syncQuick();
+  }
+  function syncQuick(){
+    var v = Number(el.hInput.value);
+    [].forEach.call(el.hQuick.children, function(b){
+      b.classList.toggle('on', Number(b.getAttribute('data-h')) === v);
+    });
+  }
+  function stepH(n){
+    var v = Number(el.hInput.value) || 0;
+    v = Math.min(24, Math.max(0, v + n));
+    el.hInput.value = fmtH(v); updateConvert();
+  }
+  el.hInput.addEventListener('input', updateConvert);
+  el.hInput.addEventListener('focus', function(){ setTimeout(function(){ el.hInput.select(); }, 12); });
+  el.hQuick.addEventListener('click', function(e){
+    var b = e.target.closest('button'); if(!b) return;
+    el.hInput.value = b.getAttribute('data-h'); updateConvert();
+  });
+  el.hMinus.addEventListener('click', function(){ stepH(-0.5); });
+  el.hPlus.addEventListener('click', function(){ stepH(0.5); });
+  el.mask.addEventListener('click', closeSheet);
+  el.hOk.addEventListener('click', function(){
+    var w = sheetW; if(!w) return;
+    var h = Number(el.hInput.value);
+    if(!h || h <= 0 || h > 24){ toast('请输入 0.5 到 24 之间的小时数'); return; }
+    h = Math.round(h * 10) / 10;
+    var rec = state.days[cur] || (state.days[cur] = {});
+    rec[w.id] = { h: h };
+    save(); renderEntry(); closeSheet(); armLock(); buzz(10);
+    toast(w.name + ' 记 ' + fmtH(h) + ' 小时');
+  });
+  el.hClear.addEventListener('click', function(){
+    var w = sheetW; if(!w) return;
+    var rec = state.days[cur];
+    if(rec){ delete rec[w.id]; if(!Object.keys(rec).length) delete state.days[cur]; }
+    save(); renderEntry(); closeSheet(); toast('已清除');
+  });
+
+  /* ---------------- 工人出勤日历 ---------------- */
+  var calW = null, calM = null;
+  function openCal(w, m){
+    if(!w) return;
+    calW = w; calM = m || cur.slice(0,7);
+    renderCal();
+    el.calMask.classList.add('show'); el.calSheet.classList.add('show');
+  }
+  function closeCal(){
+    el.calMask.classList.remove('show'); el.calSheet.classList.remove('show');
+    calW = null;
+  }
+  function renderCal(){
+    if(!calW) return;
+    el.calName.textContent = calW.name + ' 的出勤';
+    var first = pd(calM + '-01'), y = first.getFullYear(), m = first.getMonth();
+    el.calMonth.textContent = y + '年' + (m+1) + '月';
+    var lead = (new Date(y, m, 1).getDay() + 6) % 7;   // 周一排第一列
+    var days = new Date(y, m+1, 0).getDate();
+    var html = '', units = 0, workDays = 0, restDays = 0;
+    for(var i=0;i<lead;i++) html += '<div class="cell off"></div>';
+    for(var day=1; day<=days; day++){
+      var key = y+'-'+pad(m+1)+'-'+pad(day);
+      var ent = (state.days[key] || {})[calW.id];
+      var u = uOf(ent), h = hOf(ent), rest = rOf(ent);
+      var cls = 'blank', sub = '';
+      if(rest){ cls = 'rest'; sub = '休息'; restDays++; }
+      else if(h != null){ cls = 'part'; sub = fmtH(h)+'h'; workDays++; units += u; }
+      else if(u >= 1){ cls = 'work'; sub = (u > 1 ? fmtU(u)+'工' : '一天'); workDays++; units += u; }
+      else if(u > 0){ cls = 'part'; sub = (u === 0.5 ? '半天' : fmtU(u)+'工'); workDays++; units += u; }
+      if(key === todayStr()) cls += ' today';
+      if(sub) cls += ' two';
+      html += '<div class="cell '+cls+'" data-date="'+key+'"><span>'+day+'</span>'
+        + (sub ? '<span class="calsub">'+sub+'</span>' : '') + '</div>';
+    }
+    el.calGrid.innerHTML = html;
+    el.calStats.innerHTML = '<span>上班 <b>'+workDays+'</b> 天</span>'
+      + '<span>休息 <b>'+restDays+'</b> 天</span>'
+      + '<span>工日 <b>'+fmtU(units)+'</b></span>';
+  }
+  el.calGrid.addEventListener('click', function(e){
+    var c = e.target.closest('.cell[data-date]'); if(!c) return;
+    cur = c.getAttribute('data-date');
+    closeCal(); lockNow(); switchView('entry');
+    toast('已跳到 ' + dateLabel(cur) + '，要改就解锁');
+  });
+  el.calPrev.addEventListener('click', function(){ shiftCal(-1); });
+  el.calNext.addEventListener('click', function(){ shiftCal(1); });
+  function shiftCal(n){
+    var d = pd(calM + '-01'); d.setMonth(d.getMonth() + n);
+    calM = d.getFullYear()+'-'+pad(d.getMonth()+1);
+    renderCal();
+  }
+  el.calClose.addEventListener('click', closeCal);
+  el.calMask.addEventListener('click', closeCal);
+
+  el.copyDay.addEventListener('click', function(){
+    var rec = dayRec(cur);
+    var list = state.workers.filter(function(w){ return rec[w.id] != null; });
+    if(!list.length){ toast('这一天还没记录'); return; }
+    var label = {'0.5':'半天','1':'一天','1.5':'一个半'};
+    var s = shortDate(cur) + '（周' + weekday(cur) + '）共 ' + fmtU(dayTotal(cur)) + ' 个工\n';
+    s += list.map(function(w){
+      var h = hOf(rec[w.id]);
+      if(rOf(rec[w.id])) return w.name + ' 休息';
+      return w.name + ' ' + (h != null ? fmtH(h)+'小时' : (label[rec[w.id]] || fmtU(uOf(rec[w.id]))+'天'));
+    }).join('、');
+    copyText(s, '已复制，可直接粘贴到微信群');
+  });
+
+  el.prevDay.addEventListener('click', function(){ shiftDay(-1); });
+  el.nextDay.addEventListener('click', function(){ shiftDay(1); });
+  function shiftDay(n){
+    var d = pd(cur); d.setDate(d.getDate()+n); cur = ds(d);
+    lockNow(); renderEntry();
+  }
+  el.dateBtn.addEventListener('click', function(){
+    try{ el.dateInput.showPicker(); }catch(e){ el.dateInput.focus(); }
+  });
+  el.dateInput.addEventListener('change', function(){
+    if(el.dateInput.value){ cur = el.dateInput.value; lockNow(); renderEntry(); }
+  });
+
+  /* ---------------- 明细页 ---------------- */
+  function renderList(){
+    var dates = Object.keys(state.days).filter(function(d){ return dayTotal(d) > 0 || Object.keys(state.days[d]).length; })
+      .sort().reverse();
+    if(!dates.length){
+      el.listCard.innerHTML = '<div class="empty">还没有任何记录。<br>先去「记工」页点几下试试。</div>';
+      return;
+    }
+    var label = {'0.5':'半天','1':'一天','1.5':'1.5天'};
+    el.listCard.innerHTML = dates.map(function(d){
+      var rec = state.days[d], total = dayTotal(d);
+      var names = state.workers.filter(function(w){ return rec[w.id] != null; })
+        .sort(function(a,b){ return uOf(rec[b.id]) - uOf(rec[a.id]); })
+        .map(function(w){
+          var h = hOf(rec[w.id]), u = uOf(rec[w.id]);
+          if(rOf(rec[w.id])) return '<b>'+esc(w.name)+'</b> 休息';
+          var tail = (h != null) ? ' ' + fmtH(h) + '小时' : (u === 1 ? '' : ' ' + (label[u] || fmtU(u) + '天'));
+          return '<b>'+esc(w.name)+'</b>' + tail;
+        }).join('、');
+      return '<div class="daycard" data-date="'+d+'">'
+        + '<div class="dc-left"><div class="dc-date">'+shortDate(d)+'</div><div class="dc-wd">周'+weekday(d)+(d===todayStr()?' · 今天':'')+'</div></div>'
+        + '<div class="dc-mid">'+(names || '<span style="color:#98a2b3">无</span>')+'</div>'
+        + '<div class="dc-total'+(total?'':' zero')+'">'+fmtU(total)+'天</div>'
+        + '</div>';
+    }).join('');
+  }
+  el.listCard.addEventListener('click', function(e){
+    var card = e.target.closest('.daycard'); if(!card) return;
+    cur = card.getAttribute('data-date');
+    switchView('entry');
+    renderEntry();
+  });
+
+  /* ---------------- 汇总页 ---------------- */
+  function renderSum(){
+    var d = pd(month + '-01');
+    el.monthLabel.textContent = d.getFullYear()+'年'+(d.getMonth()+1)+'月';
+    el.monthInput.value = month;
+
+    var rows = state.workers.map(function(w){
+      var units = 0;
+      Object.keys(state.days).forEach(function(k){
+        if(k.slice(0,7) !== month) return;
+        var u = uOf(state.days[k][w.id]);
+        if(u > 0) units += u;
+      });
+      return { w:w, units:units, amount: units * (w.rate||0) };
+    });
+
+    var totalUnits = rows.reduce(function(s,r){ return s + r.units; }, 0);
+    var totalAmount = rows.reduce(function(s,r){ return s + r.amount; }, 0);
+    var hasRate = rows.some(function(r){ return r.w.rate > 0; });
+
+    el.statsBox.innerHTML =
+        '<div class="stat"><div class="k">总工日</div><div class="v">'+fmtU(totalUnits)+'<small>个</small></div></div>'
+      + '<div class="stat"><div class="k">'+(hasRate?'工资合计':'人数')+'</div><div class="v">'+(hasRate? '¥'+money(totalAmount) : state.workers.length)+'</div></div>';
+
+    var head = '<table class="sum"><thead><tr><th>姓名</th><th>工日</th>'+(hasRate?'<th>工资</th>':'')+'</tr></thead><tbody>';
+    var body = rows.map(function(r){
+      return '<tr data-worker="'+r.w.id+'"><td>'+esc(r.w.name)+'<span class="rowchev">›</span></td>'
+        + '<td>'+fmtU(r.units)+'</td>'
+        + (hasRate ? '<td>'+(r.amount? '¥'+money(r.amount) : '—')+'</td>' : '')
+        + '</tr>';
+    }).join('');
+    var foot = '<tr class="total"><td>合计</td><td>'+fmtU(totalUnits)+'</td>'
+      + (hasRate ? '<td>¥'+money(totalAmount)+'</td>' : '') + '</tr>';
+    el.sumTableWrap.innerHTML = head + body + foot + '</tbody></table>';
+  }
+  function money(n){
+    n = Math.round(n*100)/100;
+    return n % 1 === 0 ? String(n) : n.toFixed(2);
+  }
+
+  el.prevMonth.addEventListener('click', function(){ shiftMonth(-1); });
+  el.nextMonth.addEventListener('click', function(){ shiftMonth(1); });
+  function shiftMonth(n){
+    var d = pd(month + '-01'); d.setMonth(d.getMonth()+n);
+    month = d.getFullYear()+'-'+pad(d.getMonth()+1);
+    renderSum();
+  }
+  el.monthInput.addEventListener('change', function(){
+    if(el.monthInput.value){ month = el.monthInput.value; renderSum(); }
+  });
+
+  el.sumTableWrap.addEventListener('click', function(e){
+    var tr = e.target.closest('tr[data-worker]'); if(!tr) return;
+    openCal(workerById(tr.getAttribute('data-worker')), month);
+  });
+
+  el.copyMonth.addEventListener('click', function(){
+    var lines = [month.replace('-','年')+'月 工日汇总', ''];
+    var total = 0;
+    state.workers.forEach(function(w){
+      var units = 0;
+      Object.keys(state.days).forEach(function(k){
+        if(k.slice(0,7) === month) units += uOf(state.days[k][w.id]);
+      });
+      if(units){ total += units; lines.push(w.name + '：' + fmtU(units) + ' 个工' + (w.rate? '，¥' + money(units*w.rate) : '')); }
+    });
+    if(lines.length === 2){ toast('这个月还没有记录'); return; }
+    lines.push('合计：' + fmtU(total) + ' 个工');
+    copyText(lines.join('\n'), '已复制汇总');
+  });
+
+  el.exportCsv.addEventListener('click', function(){
+    var rows = [['日期','姓名','工日','小时','日薪','工资']];
+    Object.keys(state.days).sort().forEach(function(k){
+      if(k.slice(0,7) !== month) return;
+      state.workers.forEach(function(w){
+        var v = state.days[k][w.id];
+        if(v == null || uOf(v) <= 0) return;
+        var h = hOf(v), u = uOf(v);
+        rows.push([k, w.name, fmtU(u), h != null ? fmtH(h) : '', w.rate || '', w.rate ? money(u*w.rate) : '']);
+      });
+    });
+    if(rows.length === 1){ toast('这个月还没有记录'); return; }
+    var csv = rows.map(function(r){
+      return r.map(function(c){
+        c = String(c);
+        return /[",\n]/.test(c) ? '"' + c.replace(/"/g,'""') + '"' : c;
+      }).join(',');
+    }).join('\r\n');
+    var blob = new Blob(['\ufeff' + csv], {type:'text/csv;charset=utf-8'});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = '工时_' + month + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+    toast('已导出，可用 Excel / 微信打开');
+  });
+
+  /* ---------------- 设置页 ---------------- */
+  function renderSet(){
+    el.wcount.textContent = state.workers.length + ' 人';
+    if(NATIVE){
+      el.backup.textContent = '导出到 iCloud / 文件';
+      el.restore.textContent = '从文件恢复';
+      el.pasteRestore.classList.remove('hidden');
+      el.backupNote.innerHTML = '每次改动都会自动存一份备份在 App 里，可在「文件」App → 我的 iPhone → 记工本 找到，也会随 iCloud 备份一起保存。<br>想单独存到 iCloud 云盘：点「导出到 iCloud / 文件」→ 选「存储到文件」→ iCloud 云盘。';
+    }
+    el.hpdInput.value = hpd();
+    document.getElementById('hpdNote').textContent =
+      '记「自定义」小时数时按这个数折算工日：例如记 ' + fmtH(hpd()/2) + ' 小时 = 0.5 个工，记 ' + fmtH(hpd()) + ' 小时 = 1 个工。';
+    el.setList.innerHTML = state.workers.map(function(w){
+      return '<div class="setrow" data-id="'+w.id+'">'
+        + '<input class="name" type="text" value="'+esc(w.name)+'" data-field="name" placeholder="姓名">'
+        + '<div class="ratewrap"><span>¥</span><input class="rate" type="number" inputmode="numeric" value="'+(w.rate||'')+'" data-field="rate" placeholder="日薪"></div>'
+        + '<button class="del" data-act="del" aria-label="删除">×</button>'
+        + '</div>';
+    }).join('') || '<div class="empty">名单是空的，点下面添加工人。</div>';
+  }
+  el.setList.addEventListener('change', function(e){
+    var inp = e.target.closest('input'); if(!inp) return;
+    var row = inp.closest('.setrow');
+    var w = workerById(row.getAttribute('data-id')); if(!w) return;
+    if(inp.getAttribute('data-field') === 'name'){
+      var name = inp.value.trim();
+      if(!name){ inp.value = w.name; return; }
+      w.name = name;
+    }else{
+      w.rate = Math.max(0, Number(inp.value) || 0);
+    }
+    save(); renderEntry(); renderSum();
+  });
+  el.setList.addEventListener('click', function(e){
+    var btn = e.target.closest('[data-act="del"]'); if(!btn) return;
+    var row = btn.closest('.setrow');
+    var w = workerById(row.getAttribute('data-id')); if(!w) return;
+    if(!confirm('删除「'+w.name+'」？历史记录里这个人的工日也会一起消失。')) return;
+    state.workers = state.workers.filter(function(x){ return x.id !== w.id; });
+    Object.keys(state.days).forEach(function(d){
+      delete state.days[d][w.id];
+      if(!Object.keys(state.days[d]).length) delete state.days[d];
+    });
+    save(); renderSet(); renderEntry(); renderSum();
+    toast('已删除');
+  });
+  el.addWorker.addEventListener('click', function(){
+    state.workers.push({ id:uid(), name:'新工人', rate:0 });
+    save(); renderSet(); renderEntry(); renderSum();
+    var rows = el.setList.querySelectorAll('.setrow');
+    var last = rows[rows.length-1].querySelector('input.name');
+    last.focus(); last.select();
+  });
+
+  el.hpdInput.addEventListener('change', function(){
+    var v = Number(el.hpdInput.value);
+    if(!v || v <= 0 || v > 24){ el.hpdInput.value = hpd(); toast('一天工时要在 1 - 24 之间'); return; }
+    state.hpd = v; state.hpdTouched = true; save();
+    renderSet(); renderEntry(); renderList(); renderSum();
+    toast('已改为一天 ' + fmtH(v) + ' 小时，工日自动重算');
+  });
+
+  function applyRestore(txt){
+    if(!txt) return;
+    try{
+      var s = JSON.parse(String(txt).trim());
+      if(!s || !Array.isArray(s.workers)) throw new Error('bad');
+      s.days = s.days || {};
+      if(!s.hpdTouched || !s.hpd) s.hpd = DEFAULT_HPD;
+      state = s; save();
+      renderEntry(); renderList(); renderSum(); renderSet();
+      toast('已恢复：'+state.workers.length+' 人，'+Object.keys(state.days).length+' 天记录');
+    }catch(e){ toast('这个备份不对，检查一下是否完整'); }
+  }
+
+  el.backup.addEventListener('click', function(){
+    if(NATIVE){ nativeCall({action:'export'}); return; }
+    var txt = JSON.stringify(state);
+    copyText(txt, '已复制备份，粘贴存到备忘录即可（'+state.workers.length+'人）');
+  });
+  el.pasteRestore.addEventListener('click', function(){
+    nativeCall({action:'importClipboard'});
+  });
+  el.restore.addEventListener('click', function(){
+    if(NATIVE){ nativeCall({action:'import'}); return; }
+    var txt = prompt('把备份的那段文字粘贴到这里（会覆盖当前数据）：');
+    if(!txt) return;
+    applyRestore(txt);
+  });
+
+  /* 原生 App 回调 */
+  window.__nativeAfterBackup = function(ok){ if(ok) lastBackupAt = Date.now(); };
+  window.__nativeExportResult = function(ok){ toast(ok ? '备份已保存' : '已取消'); };
+  window.__nativeImportResult = function(ok){ if(!ok) toast('这个文件读不出来'); };
+  window.__nativeImport = function(text){ applyRestore(text); };
+
+  function copyText(text, okMsg){
+    if(NATIVE){ nativeCall({action:'copy', text:text}); toast(okMsg); return; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ toast(okMsg); })
+        .catch(function(){ fallbackCopy(text, okMsg); });
+    }else{ fallbackCopy(text, okMsg); }
+  }
+  function fallbackCopy(text, okMsg){
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); toast(okMsg); }
+    catch(e){ toast('复制失败，请长按选择文字'); }
+    ta.remove();
+  }
+
+  /* ---------------- 视图切换 ---------------- */
+  function switchView(v){
+    view = v;
+    if(v !== 'entry') lockNow();
+    ['entry','list','sum','set'].forEach(function(k){
+      document.getElementById('view-' + k).classList.toggle('hidden', k !== v);
+    });
+    document.querySelectorAll('.tab').forEach(function(t){
+      t.classList.toggle('active', t.getAttribute('data-view') === v);
+    });
+    if(v === 'entry') renderEntry();
+    if(v === 'list') renderList();
+    if(v === 'sum'){ renderSum(); }
+    if(v === 'set') renderSet();
+    document.getElementById('daynav').classList.toggle('hidden', v === 'sum' || v === 'set');
+    window.scrollTo({top:0, behavior:'instant'});
+  }
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.addEventListener('click', function(){ switchView(t.getAttribute('data-view')); });
+  });
+
+  /* ---------------- 演示数据（?demo=1 且无记录时） ---------------- */
+  function seedDemo(){
+    if(Object.keys(state.days).length) return;
+    var names = state.workers.map(function(w){ return w.id; });
+    var today = new Date();
+    for(var i=0;i<=6;i++){
+      var d = new Date(today.getTime() - i*864e5);
+      var k = ds(d);
+      var rec = {};
+      state.workers.forEach(function(w, idx){
+        if(i === 3 && idx === 5) { rec[w.id] = {r:1}; return; }  // 张如松 休息一天
+        rec[w.id] = (i === 2 && idx === 4) ? 0.5 : 1;  // 杨柳军 半天
+      });
+      if(i === 4) rec[state.workers[1].id] = { h: 6 };   // 张连旺 只干 6 小时
+      state.days[k] = rec;
+    }
+    save();
+  }
+  if(/[?&]demo=1/.test(location.search)) seedDemo();
+
+  /* ---------------- 启动 ---------------- */
+  renderEntry();
+  var initView = (location.search.match(/[?&]view=(\w+)/) || [])[1];
+  if(initView && ['entry','list','sum','set'].indexOf(initView) > -1) switchView(initView);
+  if(!Object.keys(state.days).length){
+    el.entryHint.textContent = '点「半天 / 一天 / 休息」记工，点错了再点同一个按钮就能取消；只干了几小时就点「自定义」。';
+  }
+})();
+</script>
+<script>
+/* 线上托管时，静态资源要跟随 sharecode 参数（本地 file:// 直接读同目录） */
+(function(){
+  if(location.protocol === 'file:' || !location.search) return;
+  var q = location.search;
+  ['link[rel="apple-touch-icon"]','link[rel="icon"]'].forEach(function(sel){
+    [].forEach.call(document.querySelectorAll(sel), function(l){
+      var h = l.getAttribute('href');
+      if(h && h.indexOf('?') < 0) l.setAttribute('href', h + q);
+    });
+  });
+})();
+</script>
+</body>
+</html>

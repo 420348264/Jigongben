@@ -1,0 +1,21 @@
+# 构建产物
+build/
+build-hybrid/
+Payload/
+*.ipa
+*.dSYM
+*.xcarchive
+
+# Xcode
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.vscode/
+.idea/
+*.swp

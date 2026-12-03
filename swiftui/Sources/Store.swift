@@ -85,6 +85,21 @@ struct StoreData: Codable {
     var hpd: Double
 }
 
+// MARK: - iCloud 同步状态
+
+enum SyncState: Equatable {
+    case off
+    case ok(Date)
+    case needsAuth
+    case failed(String)
+}
+
+private enum SyncOutcome {
+    case ok
+    case needsAuth
+    case failed(String)
+}
+
 // MARK: - Store
 
 @MainActor
@@ -92,7 +107,16 @@ final class Store: ObservableObject {
     @Published private(set) var data: StoreData
     @Published var unlockedDays: Set<String> = []
 
+    /// iCloud 同步：本机是主存储，iCloud 只是镜像。任何情况下都不会用 iCloud 覆盖本机。
+    @Published var iCloudFolderName: String?
+    @Published var syncState: SyncState = .off
+
     private let storageKey = "gongshi_v1"
+
+    // iCloud 目录授权（security-scoped bookmark）
+    private static let bookmarkKey = "icloud_folder_bookmark"
+    private static let folderNameKey = "icloud_folder_name"
+    private static let remoteFileName = "记工本备份.json"
 
     /// App 内自动备份文件，位置与 UIKit 版一致：
     /// Documents/记工本备份.json —— 开了文件共享后，在「文件」App 里能直接看到。
@@ -102,10 +126,13 @@ final class Store: ObservableObject {
     }
 
     init() {
-        // 优先 UserDefaults；没有则回落到 Documents 里的备份文件
+        // 读数据的优先级：UserDefaults → 本机文件 → iCloud 镜像 → 预置默认
+        // iCloud 只在「本机什么都没有」时才参与，绝不覆盖本机
         if let parsed = Self.loadFromDefaults() {
             data = parsed
         } else if let parsed = Self.loadFromBackupFile() {
+            data = parsed
+        } else if let parsed = Self.loadFromICloud() {
             data = parsed
         } else {
             data = StoreData(
@@ -122,6 +149,10 @@ final class Store: ObservableObject {
             )
         }
         if data.hpd <= 0 { data.hpd = 9 }
+
+        iCloudFolderName = UserDefaults.standard.string(forKey: Self.folderNameKey)
+        if iCloudFolderName != nil { syncState = .ok(Date()) }
+
         // 保证 Documents 里的备份文件一定存在：首次安装、或主存储被清过时，
         // 分享出去才有东西可发
         save()
@@ -150,6 +181,119 @@ final class Store: ObservableObject {
         }
         // 每次改动都同步一份到 Documents，换机/重装时是最后一道保险
         try? d.write(to: Self.backupURL, options: .atomic)
+
+        // iCloud 镜像：写失败只更新状态，不影响上面两处主存储
+        mirrorToICloud(d)
+    }
+
+    // MARK: iCloud 镜像
+
+    var isICloudEnabled: Bool { iCloudFolderName != nil }
+
+    /// 让用户选一个 iCloud 文件夹，存下 bookmark，之后每次记工自动写进去
+    @discardableResult
+    func enableICloud(folder: URL) -> Bool {
+        // ① 在授权有效期内把 bookmark 取下来，顺便看看这个文件夹里有没有旧备份
+        let scoped = folder.startAccessingSecurityScopedResource()
+        var bm = try? folder.bookmarkData(options: .minimalBookmark,
+                                          includingResourceValuesForKeys: nil,
+                                          relativeTo: nil)
+        if bm == nil {
+            bm = try? folder.bookmarkData()
+        }
+        let existing = Self.readRemote(in: folder)
+        if scoped { folder.stopAccessingSecurityScopedResource() }
+
+        guard let bookmark = bm else {
+            syncState = .failed("这个文件夹存不下授权，换一个试试")
+            return false
+        }
+
+        UserDefaults.standard.set(bookmark, forKey: Self.bookmarkKey)
+        UserDefaults.standard.set(folder.lastPathComponent, forKey: Self.folderNameKey)
+        iCloudFolderName = folder.lastPathComponent
+
+        // ② 关键防护：本机一条记录都没有（刚重装 / 刚换机），而这个文件夹里
+        //    已经有旧备份 —— 这时应该把 iCloud 的拉回来，绝不能用空数据把它盖掉。
+        if data.days.isEmpty, let remote = existing, !remote.days.isEmpty {
+            data = remote
+            if data.hpd <= 0 { data.hpd = 9 }
+            save()
+            return true
+        }
+
+        // ③ 正常情况：本机为主，往 iCloud 镜像一份
+        if let d = try? JSONEncoder().encode(data) {
+            mirrorToICloud(d)
+        }
+        return true
+    }
+
+    func disableICloud() {
+        UserDefaults.standard.removeObject(forKey: Self.bookmarkKey)
+        UserDefaults.standard.removeObject(forKey: Self.folderNameKey)
+        iCloudFolderName = nil
+        syncState = .off
+    }
+
+    /// 手动补一次同步（比如刚从后台回来、或点了「立即同步」）
+    func syncNow() {
+        guard isICloudEnabled else { return }
+        if let d = try? JSONEncoder().encode(data) {
+            mirrorToICloud(d)
+        }
+    }
+
+    private func mirrorToICloud(_ payload: Data) {
+        guard let bookmark = UserDefaults.standard.data(forKey: Self.bookmarkKey) else { return }
+
+        var stale = false
+        guard let dir = try? URL(resolvingBookmarkData: bookmark,
+                                 options: [],
+                                 relativeTo: nil,
+                                 bookmarkDataIsStale: &stale) else {
+            syncState = .needsAuth
+            return
+        }
+        if stale {
+            // 换签名 / 重装后 bookmark 会失效，这里只是提示重选，本机数据不受影响
+            syncState = .needsAuth
+            return
+        }
+
+        let scoped = dir.startAccessingSecurityScopedResource()
+        defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
+
+        let target = dir.appendingPathComponent(Self.remoteFileName)
+        do {
+            // 不用 .atomic：iCloud 目录上 rename 偶尔会被 file provider 拒绝
+            try payload.write(to: target)
+            syncState = .ok(Date())
+        } catch {
+            syncState = .failed(error.localizedDescription)
+        }
+    }
+
+    /// 只在本机完全没有数据时才调用（重装、换机）
+    private static func loadFromICloud() -> StoreData? {
+        guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
+        var stale = false
+        guard let dir = try? URL(resolvingBookmarkData: bookmark,
+                                 options: [],
+                                 relativeTo: nil,
+                                 bookmarkDataIsStale: &stale) else { return nil }
+
+        let scoped = dir.startAccessingSecurityScopedResource()
+        defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
+        return readRemote(in: dir)
+    }
+
+    /// 从指定目录读 iCloud 镜像文件
+    private static func readRemote(in dir: URL) -> StoreData? {
+        let f = dir.appendingPathComponent(remoteFileName)
+        guard let d = try? Data(contentsOf: f),
+              let parsed = try? JSONDecoder().decode(StoreData.self, from: d) else { return nil }
+        return parsed
     }
 
     func exportJSON() -> String {

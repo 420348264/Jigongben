@@ -27,6 +27,7 @@ struct SettingsView: View {
 
                     hpdCard
                     workersCard
+                    iCloudCard
                     backupCard
                     aboutCard
                 }
@@ -208,6 +209,126 @@ struct SettingsView: View {
         flash("已保存")
     }
 
+    // MARK: iCloud 自动同步
+
+    private var iCloudCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "icloud.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.accent)
+                Text("iCloud 自动同步")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+
+                if store.isICloudEnabled {
+                    Button {
+                        store.disableICloud()
+                        flash("已关闭 iCloud 同步")
+                    } label: {
+                        Text("关闭")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.inkSoft)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Color.white.opacity(0.6)))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        chooseFolder()
+                    } label: {
+                        Text("开启")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Palette.accent))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if store.isICloudEnabled {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(syncColor)
+                        .frame(width: 7, height: 7)
+                    Text(syncText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.inkSoft)
+                    Spacer()
+                    Button("立即同步") { store.syncNow() }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.accent)
+                        .buttonStyle(.plain)
+                }
+
+                Text("文件夹：\(store.iCloudFolderName ?? "-") · 本机仍保存一份")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.inkSoft)
+
+                if case .needsAuth = store.syncState {
+                    Button {
+                        chooseFolder()
+                    } label: {
+                        Text("重新选择文件夹")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(Capsule().fill(Palette.orange))
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Text("开启后每次记工都会自动往 iCloud 里写一份，换手机装回来能直接拉取。本机那份仍然保留，作为主数据。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .glassCard(cornerRadius: 22)
+    }
+
+    private var syncText: String {
+        switch store.syncState {
+        case .off:
+            return "未开启"
+        case .ok(let d):
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            return "已同步 · \(f.string(from: d))"
+        case .needsAuth:
+            return "授权已失效，需要重新选择文件夹"
+        case .failed(let m):
+            return "同步失败：\(m)"
+        }
+    }
+
+    private var syncColor: Color {
+        switch store.syncState {
+        case .ok:        return Palette.green
+        case .needsAuth: return Palette.orange
+        case .failed:    return Palette.rose
+        case .off:       return Palette.inkSoft
+        }
+    }
+
+    private func chooseFolder() {
+        filePicker.onPick = { url in
+            let before = store.data.days.count
+            if store.enableICloud(folder: url) {
+                let after = store.data.days.count
+                flash(after > before ? "已从 iCloud 恢复 \(after) 天记录"
+                                     : "已开启自动同步")
+            }
+        }
+        filePicker.pickFolder(from: topViewController())
+    }
+
     // MARK: 备份与恢复
 
     private var backupCard: some View {
@@ -240,7 +361,7 @@ struct SettingsView: View {
             // ② 从文件恢复
             Button {
                 filePicker.onPick = { url in importFile(url) }
-                filePicker.pick(from: topViewController())
+                filePicker.pickFile(from: topViewController())
             } label: {
                 actionRow(icon: "folder",
                           title: "从文件恢复",
@@ -348,7 +469,7 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
             Spacer()
-            Text("v3.1 · iOS 27")
+            Text("v3.2 · iOS 27")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.inkSoft)
         }
@@ -374,11 +495,24 @@ struct SettingsView: View {
 final class FilePickerCoordinator: NSObject, ObservableObject, UIDocumentPickerDelegate {
     var onPick: ((URL) -> Void)?
 
-    func pick(from presenter: UIViewController?) {
+    func pickFile(from presenter: UIViewController?) {
         guard let presenter else { return }
         let picker = UIDocumentPickerViewController(
             forOpeningContentTypes: [.json, .plainText, .text],
             asCopy: true
+        )
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        presenter.present(picker, animated: true)
+    }
+
+    /// 选 iCloud 文件夹用。文件夹不能拷贝进来，只能 open 模式（asCopy: false），
+    /// 拿到的是 security-scoped URL，需要把这个授权存成 bookmark 才能跨启动使用。
+    func pickFolder(from presenter: UIViewController?) {
+        guard let presenter else { return }
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.folder],
+            asCopy: false
         )
         picker.delegate = self
         picker.allowsMultipleSelection = false

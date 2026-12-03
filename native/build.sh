@@ -22,7 +22,7 @@ if command -v xcrun >/dev/null 2>&1; then
     -miphoneos-version-min=$MIN_IOS \
     -fobjc-arc -O2 \
     -framework UIKit -framework Foundation \
-    -framework UniformTypeIdentifiers -framework CoreGraphics \
+    -framework UniformTypeIdentifiers -framework CoreGraphics -framework QuartzCore \
     native/src/*.m \
     -o "$APP/$APPNAME"
 else
@@ -46,7 +46,7 @@ else
     -isysroot "$SDK" --ld-path="$LD" -fuse-ld=lld \
     -fobjc-arc -O2 \
     -framework UIKit -framework Foundation \
-    -framework UniformTypeIdentifiers -framework CoreGraphics \
+    -framework UniformTypeIdentifiers -framework CoreGraphics -framework QuartzCore \
     -Wl,-platform_version -Wl,ios,$MIN_IOS,16.5 \
     native/src/*.m \
     -o "$APP/$APPNAME"

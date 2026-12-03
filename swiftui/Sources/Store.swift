@@ -2,13 +2,26 @@ import Foundation
 import Combine
 
 // MARK: - 数据模型
-// 与网页版 / UIKit 版共用同一套存储格式：
-//   0.5 = 半天, 1 = 一天, {"r":1} = 休息, {"h":6} = 6 小时
+//
+// 真实结构（网页版 / 壳版 / UIKit 版 / SwiftUI 版四端共用的唯一格式）：
+// {
+//   "workers": [{ "id": "w1", "name": "王辰光", "rate": 300 }],
+//   "days":    { "2026-12-03": { "w1": 1 } },
+//   "hpd": 9
+// }
+//
+// 记录值编码：
+//   0.5       半天
+//   1         一天
+//   {"r":1}   休息
+//   {"h":6}   6 小时
 
 struct Worker: Identifiable, Codable, Equatable {
     var id: String
     var name: String
-    var wage: Double?
+    var rate: Double
+
+    var hasRate: Bool { rate > 0 }
 }
 
 enum Entry: Codable, Equatable {
@@ -61,11 +74,6 @@ enum Entry: Codable, Equatable {
         }
     }
 
-    var isRest: Bool {
-        if case .rest = self { return true }
-        return false
-    }
-
     static func trim(_ v: Double) -> String {
         v == v.rounded() ? String(Int(v)) : String(format: "%g", v)
     }
@@ -73,7 +81,7 @@ enum Entry: Codable, Equatable {
 
 struct StoreData: Codable {
     var workers: [Worker]
-    var entries: [String: [String: Entry]]
+    var days: [String: [String: Entry]]
     var hpd: Double
 }
 
@@ -86,44 +94,74 @@ final class Store: ObservableObject {
 
     private let storageKey = "gongshi_v1"
 
+    /// App 内自动备份文件，位置与 UIKit 版一致：
+    /// Documents/记工本备份.json —— 开了文件共享后，在「文件」App 里能直接看到。
+    static var backupURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("记工本备份.json")
+    }
+
     init() {
-        if let raw = UserDefaults.standard.string(forKey: "gongshi_v1"),
-           let d = raw.data(using: .utf8),
-           let parsed = try? JSONDecoder().decode(StoreData.self, from: d) {
+        // 优先 UserDefaults；没有则回落到 Documents 里的备份文件
+        if let parsed = Self.loadFromDefaults() {
+            data = parsed
+        } else if let parsed = Self.loadFromBackupFile() {
             data = parsed
         } else {
             data = StoreData(
                 workers: [
-                    Worker(id: "w1", name: "王辰光", wage: nil),
-                    Worker(id: "w2", name: "张连旺", wage: nil),
-                    Worker(id: "w3", name: "田仲双", wage: nil),
-                    Worker(id: "w4", name: "二樊",   wage: nil),
-                    Worker(id: "w5", name: "杨柳军", wage: nil),
-                    Worker(id: "w6", name: "张如松", wage: nil)
+                    Worker(id: "w1", name: "王辰光", rate: 0),
+                    Worker(id: "w2", name: "张连旺", rate: 0),
+                    Worker(id: "w3", name: "田仲双", rate: 0),
+                    Worker(id: "w4", name: "二樊",   rate: 0),
+                    Worker(id: "w5", name: "杨柳军", rate: 0),
+                    Worker(id: "w6", name: "张如松", rate: 0)
                 ],
-                entries: [:],
+                days: [:],
                 hpd: 9
             )
         }
+        if data.hpd <= 0 { data.hpd = 9 }
+    }
+
+    private static func loadFromDefaults() -> StoreData? {
+        guard let raw = UserDefaults.standard.string(forKey: "gongshi_v1"),
+              let d = raw.data(using: .utf8),
+              let parsed = try? JSONDecoder().decode(StoreData.self, from: d) else { return nil }
+        return parsed
+    }
+
+    private static func loadFromBackupFile() -> StoreData? {
+        guard let d = try? Data(contentsOf: backupURL),
+              let parsed = try? JSONDecoder().decode(StoreData.self, from: d) else { return nil }
+        return parsed
     }
 
     // MARK: 持久化
 
     func save() {
-        guard let d = try? JSONEncoder().encode(data),
-              let s = String(data: d, encoding: .utf8) else { return }
-        UserDefaults.standard.set(s, forKey: storageKey)
+        guard let d = try? JSONEncoder().encode(data) else { return }
+
+        if let s = String(data: d, encoding: .utf8) {
+            UserDefaults.standard.set(s, forKey: storageKey)
+        }
+        // 每次改动都同步一份到 Documents，换机/重装时是最后一道保险
+        try? d.write(to: Self.backupURL, options: .atomic)
     }
 
     func exportJSON() -> String {
-        guard let d = try? JSONEncoder().encode(data) else { return "{}" }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        guard let d = try? enc.encode(data) else { return "{}" }
         return String(data: d, encoding: .utf8) ?? "{}"
     }
 
     func importJSON(_ s: String) -> Bool {
         guard let raw = s.data(using: .utf8),
-              let parsed = try? JSONDecoder().decode(StoreData.self, from: raw) else { return false }
+              let parsed = try? JSONDecoder().decode(StoreData.self, from: raw),
+              !parsed.workers.isEmpty else { return false }
         data = parsed
+        if data.hpd <= 0 { data.hpd = 9 }
         save()
         return true
     }
@@ -139,32 +177,49 @@ final class Store: ObservableObject {
 
     static func key(_ date: Date) -> String { dayFormatter.string(from: date) }
 
-    // MARK: 记录读写
+    // MARK: 记录读写（按天分组存储，与网页版一致）
 
     func entry(_ workerID: String, _ day: String) -> Entry? {
-        data.entries[workerID]?[day]
+        data.days[day]?[workerID]
     }
 
     func setEntry(_ e: Entry?, for workerID: String, day: String) {
-        var byDay = data.entries[workerID] ?? [:]
-        if let e { byDay[day] = e } else { byDay.removeValue(forKey: day) }
-        data.entries[workerID] = byDay
+        var rec = data.days[day] ?? [:]
+        if let e { rec[workerID] = e } else { rec.removeValue(forKey: workerID) }
+        if rec.isEmpty {
+            data.days.removeValue(forKey: day)
+        } else {
+            data.days[day] = rec
+        }
         save()
     }
 
     // MARK: 统计
 
     func totalDays(_ workerID: String) -> Double {
-        guard let m = data.entries[workerID] else { return 0 }
-        return m.values.reduce(0) { $0 + $1.workDays(hpd: data.hpd) }
+        var sum = 0.0
+        for (_, rec) in data.days {
+            if let e = rec[workerID] { sum += e.workDays(hpd: data.hpd) }
+        }
+        return sum
+    }
+
+    /// 指定月份内的工日
+    func days(_ workerID: String, inMonthOf date: Date) -> Double {
+        let prefix = String(Self.key(date).prefix(7))
+        var sum = 0.0
+        for (day, rec) in data.days where day.hasPrefix(prefix) {
+            if let e = rec[workerID] { sum += e.workDays(hpd: data.hpd) }
+        }
+        return sum
     }
 
     func totalWage(_ worker: Worker) -> Double? {
-        guard let wage = worker.wage, wage > 0 else { return nil }
-        return totalDays(worker.id) * wage
+        guard worker.rate > 0 else { return nil }
+        return totalDays(worker.id) * worker.rate
     }
 
-    /// 当前这个月每一天的日期（含前后补齐），用于日历网格
+    /// 当月日历网格（周一为一周起点，前后补空）
     func monthGrid(for month: Date) -> [Date?] {
         let cal = Calendar.current
         guard let range = cal.range(of: .day, in: .month, for: month),
@@ -172,7 +227,7 @@ final class Store: ObservableObject {
         else { return [] }
 
         let weekday = cal.component(.weekday, from: first)   // 1 = 周日
-        let leading = (weekday - 1 + 7) % 7                   // 周一为一周起点
+        let leading = (weekday - 1 + 7) % 7
         var cells: [Date?] = Array(repeating: nil, count: leading)
         for d in range {
             if let date = cal.date(byAdding: .day, value: d - 1, to: first) {
@@ -187,19 +242,27 @@ final class Store: ObservableObject {
 
     func addWorker(_ name: String) {
         let id = "w" + String(Int(Date().timeIntervalSince1970 * 1000) % 1_000_000)
-        data.workers.append(Worker(id: id, name: name, wage: nil))
+        data.workers.append(Worker(id: id, name: name, rate: 0))
         save()
     }
 
     func removeWorker(_ id: String) {
         data.workers.removeAll { $0.id == id }
-        data.entries.removeValue(forKey: id)
+        for day in Array(data.days.keys) {
+            guard var rec = data.days[day] else { continue }
+            rec.removeValue(forKey: id)
+            if rec.isEmpty {
+                data.days.removeValue(forKey: day)
+            } else {
+                data.days[day] = rec
+            }
+        }
         save()
     }
 
-    func setWage(_ wage: Double?, for id: String) {
+    func setRate(_ rate: Double, for id: String) {
         guard let i = data.workers.firstIndex(where: { $0.id == id }) else { return }
-        data.workers[i].wage = wage
+        data.workers[i].rate = rate
         save()
     }
 

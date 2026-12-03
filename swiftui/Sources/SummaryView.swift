@@ -22,7 +22,7 @@ struct SummaryView: View {
     }
 
     private var hasWage: Bool {
-        store.data.workers.contains { ($0.wage ?? 0) > 0 }
+        store.data.workers.contains { $0.rate > 0 }
     }
 
     var body: some View {
@@ -120,7 +120,7 @@ struct SummaryView: View {
                     Text(worker.name)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                    Text(wage != nil ? "日薪 \(Fmt.money(worker.wage ?? 0)) 元" : "未设日薪")
+                    Text(wage != nil ? "日薪 \(Fmt.money(worker.rate)) 元" : "未设日薪")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.inkSoft)
                 }
@@ -171,10 +171,7 @@ struct CalendarSheet: View {
     }
 
     private var monthDays: Double {
-        guard let m = store.data.entries[worker.id] else { return 0 }
-        let prefix = Store.key(month).prefix(7)
-        return m.filter { $0.key.hasPrefix(prefix) }
-                .values.reduce(0) { $0 + $1.workDays(hpd: store.data.hpd) }
+        store.days(worker.id, inMonthOf: month)
     }
 
     var body: some View {

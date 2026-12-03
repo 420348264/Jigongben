@@ -114,7 +114,7 @@ struct SettingsView: View {
 
                     Spacer()
 
-                    Text(w.wage != nil ? "\(Fmt.money(w.wage ?? 0)) 元/天" : "未设日薪")
+                    Text(w.hasRate ? "\(Fmt.money(w.rate)) 元/天" : "未设日薪")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.inkSoft)
 

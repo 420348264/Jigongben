@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# 连续推送时取消排队中的旧构建，macOS runner 排队成本高
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ── Obj-C + UIKit 两版（兼容到 iOS 15）──────────────────────────
   uikit:

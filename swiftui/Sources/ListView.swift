@@ -12,10 +12,10 @@ struct ListView: View {
 
     private var records: [Record] {
         var out: [Record] = []
-        for w in store.data.workers {
-            guard let byDay = store.data.entries[w.id] else { continue }
-            for (day, e) in byDay {
-                out.append(Record(id: "\(w.id)|\(day)", worker: w, day: day, entry: e))
+        for (day, rec) in store.data.days {
+            for (wid, e) in rec {
+                guard let w = store.data.workers.first(where: { $0.id == wid }) else { continue }
+                out.append(Record(id: "\(wid)|\(day)", worker: w, day: day, entry: e))
             }
         }
         return out.sorted { $0.day > $1.day }

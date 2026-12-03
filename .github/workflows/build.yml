@@ -15,46 +15,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ── Obj-C + UIKit 两版（兼容到 iOS 15）──────────────────────────
-  uikit:
-    name: UIKit 版
-    runs-on: macos-15
-    timeout-minutes: 20
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 查看工具链
-        run: |
-          xcodebuild -version
-          echo "SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
-
-      - name: 构建原生版（Obj-C + UIKit）
-        run: bash native/build.sh
-
-      - name: 构建壳版（WKWebView）
-        run: bash hybrid/build.sh
-
-      - name: 校验产物
-        run: |
-          ls -lh *.ipa
-          for f in *.ipa; do echo "--- $f ---"; unzip -l "$f" | head -12; done
-
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipa-uikit
-          path: |
-            Jigongben-unsigned.ipa
-            Gongji-unsigned.ipa
-          retention-days: 30
-
-  # ── SwiftUI 版（Liquid Glass，iOS 26+）─────────────────────────
-  swiftui:
-    name: SwiftUI 版
+  # ── 三个版本合并在同一个 runner 上构建 ────────────────────────
+  # 原先拆成 macos-15 / macos-26 两个 job，结果是 macos-15 排队 15 分钟
+  # 拿不到机器被 GitHub 取消，而 macos-26 29 秒就跑完。
+  # 编译总耗时不到 1 分钟，合并成一个 job 只需排队一次，更稳。
+  build:
+    name: 构建三个版本
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 40
 
     steps:
       - name: 检出代码
@@ -64,7 +32,13 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          echo "SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK = $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - name: 构建原生版（Obj-C + UIKit）
+        run: bash native/build.sh
+
+      - name: 构建壳版（WKWebView）
+        run: bash hybrid/build.sh
 
       - name: 检查 SDK 是否支持 Liquid Glass（需 iOS 26+）
         id: sdkcheck
@@ -84,24 +58,28 @@ jobs:
         run: bash swiftui/build.sh
 
       - name: 校验产物
-        if: steps.sdkcheck.outputs.ok == 'true'
         run: |
-          ls -lh JigongbenSwift-unsigned.ipa
-          unzip -l JigongbenSwift-unsigned.ipa | head -15
+          ls -lh *.ipa
+          for f in *.ipa; do
+            echo "--- $f ---"
+            unzip -l "$f" | head -12
+            # 确认 app bundle 结构完好
+            unzip -l "$f" | grep -qE "Payload/[^/]+\.app/Info\.plist" && echo "  ✓ Info.plist 就位"
+            unzip -l "$f" | grep -qE "Payload/[^/]+\.app/[^/]+$" && echo "  ✓ 可执行文件就位"
+          done
 
       - name: 上传产物
-        if: steps.sdkcheck.outputs.ok == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ipa-swiftui
-          path: JigongbenSwift-unsigned.ipa
+          name: ipa
+          path: "*.ipa"
           retention-days: 30
 
   # ── 打 tag 时汇总发布 ────────────────────────────────────────
   release:
     name: 发布 Release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [uikit, swiftui]
+    needs: [build]
     runs-on: ubuntu-latest
 
     steps:

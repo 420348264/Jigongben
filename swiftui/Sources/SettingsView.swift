@@ -1,13 +1,20 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject var store: Store
 
     @State private var newName = ""
-    @State private var showImport = false
-    @State private var importText = ""
     @State private var toast: String?
+
+    // 工人编辑
+    @State private var editID: String?
+    @State private var editName = ""
+    @State private var editRate = ""
+
+    // 从文件恢复
+    @StateObject private var filePicker = FilePickerCoordinator()
 
     var body: some View {
         ZStack {
@@ -28,9 +35,6 @@ struct SettingsView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .sheet(isPresented: $showImport) {
-            importSheet
-        }
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
@@ -43,6 +47,19 @@ struct SettingsView: View {
                     .transition(.opacity)
             }
         }
+        .alert("编辑工人", isPresented: editingAlert) {
+            TextField("姓名", text: $editName)
+            TextField("日薪（元/天）", text: $editRate)
+            Button("取消", role: .cancel) { editID = nil }
+            Button("保存") { saveWorker() }
+        } message: {
+            Text("日薪不填就只统计工日")
+        }
+    }
+
+    private var editingAlert: Binding<Bool> {
+        Binding(get: { editID != nil },
+                set: { if !$0 { editID = nil } })
     }
 
     // MARK: 一天算几小时
@@ -107,19 +124,34 @@ struct SettingsView: View {
             }
 
             ForEach(store.data.workers) { w in
-                HStack(spacing: 10) {
-                    Text(w.name)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Palette.ink)
+                HStack(spacing: 6) {
+                    Button {
+                        editName = w.name
+                        editRate = w.hasRate ? Fmt.money(w.rate) : ""
+                        editID = w.id
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(w.name)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Palette.ink)
 
-                    Spacer()
+                            Spacer()
 
-                    Text(w.hasRate ? "\(Fmt.money(w.rate)) 元/天" : "未设日薪")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.inkSoft)
+                            Text(w.hasRate ? "\(Fmt.money(w.rate)) 元/天" : "未设日薪")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Palette.inkSoft)
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Palette.inkSoft.opacity(0.6))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
 
                     Button {
                         store.removeWorker(w.id)
+                        flash("已删除 \(w.name)")
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 12, weight: .medium))
@@ -161,7 +193,22 @@ struct SettingsView: View {
         .glassCard(cornerRadius: 22)
     }
 
-    // MARK: 备份
+    private func saveWorker() {
+        guard let id = editID else { return }
+        let name = editName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else {
+            editID = nil
+            flash("名字不能空着")
+            return
+        }
+        let rate = Double(editRate.replacingOccurrences(of: "，", with: ".")) ?? 0
+        store.setName(name, for: id)
+        store.setRate(max(0, rate), for: id)
+        editID = nil
+        flash("已保存")
+    }
+
+    // MARK: 备份与恢复
 
     private var backupCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -175,105 +222,125 @@ struct SettingsView: View {
                 Spacer()
             }
 
-            Text("换手机、重装 App 前先导出一份。备份文件与网页版通用。")
+            Text("换手机、重装 App 前先导出一份。备份文件与网页版、原生版通用，可以互相导入。")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 10) {
-                ShareLink(item: store.exportJSON(), subject: Text("记工本备份")) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.up")
-                        Text("导出")
-                    }
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Palette.accent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                }
-                .buttonStyle(.plain)
-                .glassCard(cornerRadius: 16)
-
-                Button {
-                    importText = UIPasteboard.general.string ?? ""
-                    showImport = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.down")
-                        Text("恢复")
-                    }
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Palette.accent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                }
-                .buttonStyle(.plain)
-                .glassCard(cornerRadius: 16)
+            // ① 导出：分享的是 Documents 里的 json 文件本身，
+            //    所以分享面板里能选「存储到文件」放进 iCloud Drive
+            ShareLink(item: Store.backupURL, subject: Text("记工本备份")) {
+                actionRow(icon: "icloud.and.arrow.up",
+                          title: "导出到 iCloud / 文件",
+                          note: "选「存储到文件」即可",
+                          tint: Palette.accent)
             }
+            .buttonStyle(.plain)
+
+            // ② 从文件恢复
+            Button {
+                filePicker.onPick = { url in importFile(url) }
+                filePicker.pick(from: topViewController())
+            } label: {
+                actionRow(icon: "folder",
+                          title: "从文件恢复",
+                          note: "选之前备份的 json",
+                          tint: Palette.ink)
+            }
+            .buttonStyle(.plain)
+
+            // ③ 从剪贴板恢复（网页版导出的就是一段文字，走这条）
+            Button {
+                applyRestore(UIPasteboard.general.string)
+            } label: {
+                actionRow(icon: "doc.on.clipboard",
+                          title: "从剪贴板恢复",
+                          note: "先复制备份文字",
+                          tint: Palette.ink)
+            }
+            .buttonStyle(.plain)
+
+            Text("每次修改都会自动存一份到 App 里，「文件」App → 我的 iPhone → 记工本 可见。")
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .glassCard(cornerRadius: 22)
     }
 
-    private var importSheet: some View {
-        ZStack {
-            LinearGradient(colors: [Color(white: 0.97), Color(white: 0.92)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+    private func actionRow(icon: String, title: String, note: String, tint: Color) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 22)
 
-            VStack(spacing: 14) {
-                Text("粘贴备份内容")
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Palette.ink)
-                    .padding(.top, 22)
-
-                TextEditor(text: $importText)
-                    .font(.system(size: 12, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .padding(10)
-                    .frame(height: 240)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.white.opacity(0.6))
-                    )
-
-                HStack(spacing: 10) {
-                    Button {
-                        showImport = false
-                    } label: {
-                        Text("取消")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Palette.inkSoft)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                    }
-                    .buttonStyle(.plain)
-                    .glassCard(cornerRadius: 16)
-
-                    Button {
-                        if store.importJSON(importText) {
-                            showImport = false
-                            flash("已恢复")
-                        } else {
-                            flash("格式不对，恢复失败")
-                        }
-                    } label: {
-                        Text("恢复")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(Capsule().fill(Palette.accent))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(tint)
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.inkSoft)
             }
-            .padding(.horizontal, 20)
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.inkSoft.opacity(0.55))
         }
-        .presentationDetents([.height(460)])
+        .padding(.horizontal, 13)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.5))
+        )
+        .contentShape(Rectangle())
     }
+
+    // MARK: 恢复实现
+
+    private func importFile(_ url: URL) {
+        // asCopy: true 时文件已在沙盒 tmp 里，但 iCloud 上的文件仍可能要求作用域授权
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        guard let d = try? Data(contentsOf: url),
+              let s = String(data: d, encoding: .utf8) else {
+            flash("这个文件读不出来")
+            return
+        }
+        applyRestore(s)
+    }
+
+    private func applyRestore(_ text: String?) {
+        guard let t = text, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            flash("剪贴板里没有备份内容")
+            return
+        }
+        if store.importJSON(t) {
+            flash("已恢复：\(store.data.workers.count) 人，\(store.data.days.count) 天记录")
+        } else {
+            flash("这个备份不对，检查一下是否完整")
+        }
+    }
+
+    /// 取当前最上层 VC，用来 present 原生文档选择器
+    private func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        var vc = scene?.keyWindow?.rootViewController
+        while let presented = vc?.presentedViewController {
+            vc = presented
+        }
+        return vc
+    }
+
+    // MARK: 关于
 
     private var aboutCard: some View {
         HStack {
@@ -281,7 +348,7 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
             Spacer()
-            Text("v2.0 · iOS 27")
+            Text("v3.1 · iOS 27")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.inkSoft)
         }
@@ -290,8 +357,37 @@ struct SettingsView: View {
 
     private func flash(_ msg: String) {
         withAnimation { toast = msg }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
             withAnimation { toast = nil }
         }
+    }
+}
+
+// MARK: - 原生文档选择器
+//
+// 这里刻意不用 SwiftUI 的 .fileImporter。
+// 自签名安装的 App 里，fileImporter 点文件没有反应 —— 因为它底层调用
+// UIDocumentPickerViewController(forOpeningContentTypes:asCopy:) 时传的是 false（open 模式），
+// 而自签名环境只支持 import（拷贝）模式。参考 huami1314/FileImportFix 的结论。
+// 所以这里直接构造 asCopy: true 的 picker。
+
+final class FilePickerCoordinator: NSObject, ObservableObject, UIDocumentPickerDelegate {
+    var onPick: ((URL) -> Void)?
+
+    func pick(from presenter: UIViewController?) {
+        guard let presenter else { return }
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.json, .plainText, .text],
+            asCopy: true
+        )
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        presenter.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController,
+                        didPickDocumentsAt urls: [URL]) {
+        guard let u = urls.first else { return }
+        onPick?(u)
     }
 }

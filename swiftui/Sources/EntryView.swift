@@ -1,13 +1,17 @@
 import SwiftUI
 import UIKit
 
+/// 记工页：每个工人一张卡片，卡片里直接放四个胶囊按钮（半天 / 一天 / 休息 / 自定义）。
+/// 点一下即记录，不再整行弹二级菜单 —— 与 Obj-C 版的操作路径保持一致。
 struct EntryView: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var cursor = Date()
-    @State private var editing: Worker?
     @State private var idleTimer: Timer?
+    @State private var toast: String?
+    @State private var hoursTarget: Worker?
+    @State private var hoursText = ""
 
     private var dayKey: String { Store.key(cursor) }
     private var unlocked: Bool { store.unlockedDays.contains(dayKey) }
@@ -17,7 +21,7 @@ struct EntryView: View {
             AuroraBackground()
 
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 11) {
                     HStack(alignment: .top) {
                         PageHeader(title: "记工",
                                    subtitle: "默认一天 \(Fmt.days(store.data.hpd)) 小时")
@@ -28,28 +32,37 @@ struct EntryView: View {
 
                     dateBar
 
-                    GlassEffectContainer(spacing: 12) {
-                        VStack(spacing: 12) {
-                            ForEach(store.data.workers) { worker in
-                                workerRow(worker)
+                    GlassEffectContainer(spacing: 10) {
+                        VStack(spacing: 10) {
+                            ForEach(store.data.workers) { w in
+                                workerCard(w)
                             }
                         }
                     }
 
-                    Text(unlocked ? "已解锁，90 秒无操作会自动锁定"
-                                  : "当天记录已锁定，点右上角解锁后才能修改")
+                    Text(unlocked ? "已解锁 · 90 秒无操作会自动锁定"
+                                  : "已锁定 · 点右上角解锁后才能修改")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.inkSoft)
-                        .padding(.top, 4)
+                        .padding(.top, 2)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 120)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 150)
             }
             .scrollIndicators(.hidden)
+
+            VStack(spacing: 0) {
+                Spacer()
+                bottomBar
+            }
         }
-        .sheet(item: $editing) { worker in
-            EntrySheet(workerID: worker.id, dayKey: dayKey, date: cursor)
-                .environmentObject(store)
+        .overlay(alignment: .bottom) { toastBubble }
+        .alert("记几小时", isPresented: hoursAlert) {
+            TextField("小时数", text: $hoursText)
+            Button("取消", role: .cancel) { hoursTarget = nil }
+            Button("确定") { commitHours() }
+        } message: {
+            Text("\(hoursTarget?.name ?? "") · 一天按 \(Fmt.days(store.data.hpd)) 小时折算")
         }
         .onChange(of: cursor) { _, _ in
             store.unlockedDays.removeAll()
@@ -62,6 +75,11 @@ struct EntryView: View {
             }
         }
         .onDisappear { stopIdleTimer() }
+    }
+
+    private var hoursAlert: Binding<Bool> {
+        Binding(get: { hoursTarget != nil },
+                set: { if !$0 { hoursTarget = nil } })
     }
 
     // MARK: 日期条
@@ -110,10 +128,7 @@ struct EntryView: View {
     }
 
     private var daySubtitle: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "EEEE"
-        var s = f.string(from: cursor)
+        var s = Store.weekday(cursor)
         if Calendar.current.isDateInToday(cursor) { s += " · 今天" }
         return s
     }
@@ -134,6 +149,7 @@ struct EntryView: View {
             } else {
                 store.unlockedDays.insert(dayKey)
                 startIdleTimer()
+                haptic()
             }
         } label: {
             Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
@@ -156,251 +172,223 @@ struct EntryView: View {
         idleTimer = nil
     }
 
-    // MARK: 工人行
+    /// 每次改动都重新计时，避免记到一半被锁掉
+    private func resetIdle() {
+        if unlocked { startIdleTimer() }
+    }
 
-    private func workerRow(_ worker: Worker) -> some View {
-        let entry = store.entry(worker.id, dayKey)
+    // MARK: 工人卡片
 
-        return Button {
-            guard unlocked else { return }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            editing = worker
-        } label: {
-            HStack(spacing: 12) {
+    private func workerCard(_ w: Worker) -> some View {
+        let e = store.entry(w.id, dayKey)
+
+        return VStack(spacing: 9) {
+            HStack(spacing: 10) {
                 ZStack {
                     Circle()
-                        .fill(tint(for: entry).opacity(0.16))
-                        .frame(width: 40, height: 40)
-                    Text(String(worker.name.prefix(1)))
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(tint(for: entry))
+                        .fill(tint(e).opacity(0.15))
+                        .frame(width: 34, height: 34)
+                    Text(String(w.name.prefix(1)))
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(tint(e))
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(worker.name)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                    Text(detail(for: entry))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.inkSoft)
-                }
+                Text(w.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
 
-                Spacer()
+                Spacer(minLength: 6)
 
-                Text(shortValue(for: entry))
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(tint(for: entry))
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule().fill(tint(for: entry).opacity(0.12))
-                    )
+                Text(tagText(e))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint(e))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(tint(e).opacity(0.13)))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+
+            HStack(spacing: 7) {
+                chip("半天", on: isKind(e, .half), tint: Palette.accent2) { tapKind(.half, w) }
+                chip("一天", on: isKind(e, .full), tint: Palette.accent) { tapKind(.full, w) }
+                chip("休息", on: isKind(e, .rest), tint: Palette.orange) { tapKind(.rest, w) }
+                chip(hoursLabel(e), on: isHours(e), tint: Palette.green) { tapHours(w) }
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
         .glassCard(cornerRadius: 20)
-        .opacity(unlocked ? 1 : 0.72)
+        .opacity(unlocked ? 1 : 0.82)
     }
 
-    private func tint(for entry: Entry?) -> Color {
-        guard let entry else { return Palette.inkSoft }
-        switch entry {
-        case .rest: return Palette.orange
-        case .half: return Palette.accent2
-        default:    return Palette.green
-        }
-    }
-
-    private func shortValue(for entry: Entry?) -> String {
-        guard let entry else { return "未记" }
-        switch entry {
-        case .rest:         return "休"
-        case .full:         return "1"
-        case .half:         return "0.5"
-        case .hours(let h): return "\(Entry.trim(h))h"
-        }
-    }
-
-    private func detail(for entry: Entry?) -> String {
-        guard let entry else { return "点一下记录工时" }
-        switch entry {
-        case .rest:         return "今天休息"
-        case .full:         return "一整天 · \(Fmt.days(store.data.hpd)) 小时"
-        case .half:         return "半天 · \(Fmt.days(store.data.hpd / 2)) 小时"
-        case .hours(let h): return "\(Entry.trim(h)) 小时 · \(Fmt.days(h / store.data.hpd)) 工日"
-        }
-    }
-}
-
-// MARK: - 记录弹层
-
-struct EntrySheet: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
-
-    let workerID: String
-    let dayKey: String
-    let date: Date
-
-    @State private var custom: Double = 6
-
-    private var worker: Worker? {
-        store.data.workers.first { $0.id == workerID }
-    }
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(white: 0.97), Color(white: 0.92)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 12) {
-                Capsule()
-                    .fill(Palette.inkSoft.opacity(0.3))
-                    .frame(width: 36, height: 5)
-                    .padding(.top, 8)
-
-                VStack(spacing: 2) {
-                    Text(worker?.name ?? "")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(Palette.ink)
-                    Text(dayKey)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.inkSoft)
-                }
-                .padding(.bottom, 4)
-
-                GlassEffectContainer(spacing: 10) {
-                    VStack(spacing: 10) {
-                        option("半天", icon: "circle.lefthalf.filled",
-                               entry: .half, tint: Palette.accent2)
-                        option("一天", icon: "sun.max.fill",
-                               entry: .full, tint: Palette.green)
-                        option("休息", icon: "moon.zzz.fill",
-                               entry: .rest, tint: Palette.orange)
-                    }
-                }
-
-                hoursPicker
-
-                Button {
-                    store.setEntry(nil, for: workerID, day: dayKey)
-                    dismiss()
-                } label: {
-                    Text("清除记录")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Palette.rose)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                }
-                .buttonStyle(.plain)
-                .glassCard(cornerRadius: 18)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 18)
-        }
-        .presentationDetents([.height(560)])
-        .presentationDragIndicator(.hidden)
-    }
-
-    private func option(_ title: String, icon: String, entry: Entry, tint: Color) -> some View {
-        let current = store.entry(workerID, dayKey)
-        let selected = current == entry
-
-        return Button {
-            store.setEntry(entry, for: workerID, day: dayKey)
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            dismiss()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(width: 26)
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(tint)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 15)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+    private func chip(_ title: String, on: Bool, tint: Color,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? Color.white : Palette.ink.opacity(unlocked ? 0.78 : 0.34))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(on ? tint : Color.white.opacity(0.5)))
+                .overlay(
+                    Capsule().stroke(on ? Color.clear : Color.black.opacity(0.06), lineWidth: 1)
+                )
         }
         .buttonStyle(.plain)
-        .glassCard(cornerRadius: 18, tint: selected ? tint.opacity(0.22) : nil)
+        .animation(.easeOut(duration: 0.12), value: on)
     }
 
-    private var hoursPicker: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Image(systemName: "clock")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Palette.accent)
-                Text("自定义小时")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                Text("\(Entry.trim(custom)) 小时")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Palette.accent)
-            }
+    // MARK: 记录操作
 
-            HStack(spacing: 12) {
-                stepButton("minus", enabled: custom > 0.5) {
-                    custom = max(0.5, custom - 0.5)
+    private func tapKind(_ kind: Entry, _ w: Worker) {
+        guard unlocked else { flash("先点右上角解锁才能修改"); return }
+        // 再点一次已选中的项 = 取消记录，与 Obj-C 版行为一致
+        if isKind(store.entry(w.id, dayKey), kind) {
+            store.setEntry(nil, for: w.id, day: dayKey)
+        } else {
+            store.setEntry(kind, for: w.id, day: dayKey)
+        }
+        haptic()
+        resetIdle()
+    }
+
+    private func tapHours(_ w: Worker) {
+        guard unlocked else { flash("先点右上角解锁才能修改"); return }
+        if let cur = store.entry(w.id, dayKey), case .hours(let h) = cur {
+            hoursText = Entry.trim(h)
+        } else {
+            hoursText = Entry.trim(store.data.hpd)
+        }
+        hoursTarget = w
+    }
+
+    private func commitHours() {
+        guard let w = hoursTarget else { return }
+        let raw = hoursText
+            .replacingOccurrences(of: "，", with: ".")
+            .replacingOccurrences(of: "。", with: ".")
+            .trimmingCharacters(in: .whitespaces)
+        guard let h = Double(raw), h > 0, h <= 24 else {
+            hoursTarget = nil
+            flash("小时数填得不对")
+            return
+        }
+        store.setEntry(.hours(h), for: w.id, day: dayKey)
+        haptic()
+        resetIdle()
+        hoursTarget = nil
+    }
+
+    // MARK: 底部批量操作
+
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                guard unlocked else { flash("先点右上角解锁才能修改"); return }
+                let n = store.fillAll(dayKey)
+                if n > 0 {
+                    haptic()
+                    resetIdle()
+                    flash("已把 \(n) 人记为一天")
+                } else {
+                    flash("今天都已经记过了")
                 }
-                Text(Entry.trim(custom))
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundStyle(Palette.ink)
-                    .frame(maxWidth: .infinity)
-                stepButton("plus", enabled: custom < 24) {
-                    custom = min(24, custom + 0.5)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "wand.and.stars")
+                    Text("全部一天")
                 }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .glassCard(cornerRadius: 18)
             }
+            .buttonStyle(.plain)
 
             Button {
-                store.setEntry(.hours(custom), for: workerID, day: dayKey)
-                dismiss()
+                guard let s = store.daySummary(dayKey) else {
+                    flash("这一天还没记录")
+                    return
+                }
+                UIPasteboard.general.string = s
+                haptic()
+                flash("已复制，可直接粘贴到微信")
             } label: {
-                Text("记为 \(Entry.trim(custom)) 小时")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(
-                        Capsule().fill(Palette.accent)
-                    )
+                HStack(spacing: 6) {
+                    Image(systemName: "doc.on.doc")
+                    Text("复制文字")
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Capsule().fill(Palette.accent))
             }
             .buttonStyle(.plain)
         }
-        .padding(16)
-        .glassCard(cornerRadius: 20)
-        .onAppear {
-            custom = store.data.hpd
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: 小工具
+
+    private func isKind(_ e: Entry?, _ k: Entry) -> Bool { e == k }
+
+    private func isHours(_ e: Entry?) -> Bool {
+        guard let e else { return false }
+        if case .hours = e { return true }
+        return false
+    }
+
+    private func hoursLabel(_ e: Entry?) -> String {
+        if let e, case .hours(let h) = e { return Entry.trim(h) + "h" }
+        return "自定义"
+    }
+
+    private func tint(_ e: Entry?) -> Color {
+        guard let e else { return Palette.inkSoft }
+        switch e {
+        case .rest:  return Palette.orange
+        case .half:  return Palette.accent2
+        case .full:  return Palette.accent
+        case .hours: return Palette.green
         }
     }
 
-    private func stepButton(_ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(enabled ? Palette.accent : Palette.inkSoft.opacity(0.4))
-                .frame(width: 46, height: 46)
+    private func tagText(_ e: Entry?) -> String {
+        guard let e else { return "未记" }
+        switch e {
+        case .half:         return "半天"
+        case .full:         return "一天"
+        case .rest:         return "休息"
+        case .hours(let h): return Entry.trim(h) + " 小时"
         }
-        .buttonStyle(.glass)
-        .disabled(!enabled)
+    }
+
+    private func haptic() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func flash(_ msg: String) {
+        withAnimation { toast = msg }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
+            withAnimation { toast = nil }
+        }
+    }
+
+    @ViewBuilder
+    private var toastBubble: some View {
+        if let toast {
+            Text(toast)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .glassCard(cornerRadius: 14)
+                .padding(.bottom, 92)
+                .transition(.opacity)
+        }
     }
 }

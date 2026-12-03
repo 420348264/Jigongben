@@ -19,7 +19,7 @@
 - **自动锁定**：当天记录默认锁定，需手动解锁才能改；切换日期、切后台、闲置 90 秒自动重新锁定
 - **汇总**：按人统计工日，可设日薪自动算工资；点某人一行展开整月日历
 - **日历**：整月网格，上班格标「一天」或小时数，休息格标「休息」，今天有描边
-- **明细 / 设置**：逐条记录按日期倒序查看、导出 JSON 备份、从剪贴板恢复
+- **明细 / 设置**：逐条记录按日期倒序查看；设置页可导出到 iCloud / 文件、从文件恢复、从剪贴板恢复
 
 ## 视觉设计（SwiftUI 版）
 
@@ -32,7 +32,7 @@
 | 圆形按钮 | `.buttonStyle(.glass)` |
 | 选中态 | `.glassEffect(.regular.tint(color), ...)` 染色 |
 | 标签栏 | 系统 `TabView`，配 `.tabBarMinimizeBehavior(.onScrollDown)` 随滚动收起 |
-| 弹层 | `.presentationDetents` + 系统 sheet 玻璃底板 |
+| 自定义小时 | 系统 alert（iOS 26 起自带玻璃材质）+ 数字输入框 |
 
 关键一点：**玻璃必须有东西可以折射**。所以每页底层铺了 `AuroraBackground`——四团大半径模糊光斑（蓝、浅蓝、绿、橙），玻璃层浮在上面才有厚度和色彩流动感。纯白底上放玻璃只会得到一片灰。
 
@@ -48,7 +48,7 @@
 │   │   ├── JigongbenApp.swift  @main + TabView
 │   │   ├── Store.swift         数据层（与网页版同一套 JSON）
 │   │   ├── Theme.swift         配色、光斑背景、玻璃卡片修饰器
-│   │   ├── EntryView.swift     记工页 + 记录弹层
+│   │   ├── EntryView.swift     记工页（每行四个胶囊，点一下即记）
 │   │   ├── SummaryView.swift   汇总页 + 出勤日历
 │   │   ├── ListView.swift      明细页
 │   │   └── SettingsView.swift  设置 / 备份恢复
@@ -131,12 +131,31 @@ SDK=/path/to/iPhoneOS16.5.sdk bash native/build.sh
 
 | 版本 | 数据主存储 | 自动备份 | 手动导出 |
 |---|---|---|---|
-| SwiftUI | `UserDefaults["gongshi_v1"]` | 每次改动写 `Documents/记工本备份.json` | 分享 JSON 文本 |
+| SwiftUI | `UserDefaults["gongshi_v1"]` | 每次改动写 `Documents/记工本备份.json` | 分享备份文件到 iCloud / 文件 |
 | UIKit | `Documents/jigongben.json` | 每次改动写 `Documents/记工本备份.json` | 分享备份文件到 iCloud / AirDrop |
 | 壳版 | WKWebView `localStorage` | 每次改动经 JS 桥写同一个备份文件 | 分享备份文件 |
 | 网页版 | 浏览器 `localStorage` | 无 | 复制一串文字存备忘录 |
 
 三个 App 版都开了 `UIFileSharingEnabled`，「文件」App → 我的 iPhone → 记工本 里能直接看到 `记工本备份.json`，iCloud 备份会一并带上。启动顺序是：先读主存储，读不到再读备份文件 —— 所以哪怕主数据被清掉，备份文件也能把记录捞回来。
+
+## 踩坑：自签名 App 里的文件选择器
+
+SwiftUI 的 `.fileImporter` 在自签名安装的 App 里**点了文件没有反应**。原因是它底层调用
+`UIDocumentPickerViewController(forOpeningContentTypes:asCopy:)` 时 `asCopy` 传的是 `false`
+（open 模式），而自签名环境只认 import（拷贝）模式。
+
+所以本项目的「从文件恢复」直接用 UIKit 的 picker：
+
+```swift
+UIDocumentPickerViewController(forOpeningContentTypes: [.json, .plainText], asCopy: true)
+```
+
+同样受影响的还有「别的 App 分享文件进来」（`onOpenURL` / `application:openURL:options:`）：
+文件不在自己沙盒内、又没拿到安全域授权，读出来是空的。要解决得先
+`startAccessingSecurityScopedResource` 再拷到 `tmp/`。本项目不接收外部分享，没做这块。
+
+参考 [huami1314/FileImportFix](https://github.com/huami1314/FileImportFix) —— 它用 Theos 插件
+从系统层 hook 掉 `asCopy`，让一行代码都不用改的 App 也能正常选文件。
 
 ## 许可
 

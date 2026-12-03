@@ -76,8 +76,16 @@
 
 推到 `main` 或手动触发 `Build IPA`：
 
-- `UIKit 版` job 跑在 `macos-15`，产出 `Jigongben-unsigned.ipa` 和 `Gongji-unsigned.ipa`
-- `SwiftUI 版` job 跑在 `macos-26`（Xcode 26，iOS 26 SDK），产出 `JigongbenSwift-unsigned.ipa`
+单个 `构建三个版本` job 跑在 `macos-26`（Xcode 26，iOS 26 SDK），51 秒一次编完三个包：
+
+| 产物 | 版本 | 最低系统 |
+|---|---|---|
+| `Jigongben-unsigned.ipa` | Obj-C + UIKit 原生版 | iOS 15 |
+| `Gongji-unsigned.ipa` | WKWebView 壳版 | iOS 15 |
+| `JigongbenSwift-unsigned.ipa` | SwiftUI + Liquid Glass 版 | iOS 26 |
+
+> 早先拆成 `macos-15` / `macos-26` 两个 job，结果 `macos-15` 排队 15 分钟拿不到 runner，
+> 被 GitHub 直接 cancel。三个版本编译总耗时不到 1 分钟，合并成一个 job 只需排队一次。
 
 产物在 Actions 运行页的 Artifacts 里。打 `v*` tag 会自动发 Release，三个 IPA 直接可下载。
 

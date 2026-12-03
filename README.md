@@ -1,0 +1,125 @@
+# 记工本 · Jigongben
+
+给工地班组用的每日工时记录 App。一台手机、点几下，就能记清楚谁哪天上了班、谁休息、各干了几个小时，月底直接看工日汇总。
+
+同一套数据，四种形态：
+
+| 形态 | 说明 | 最低系统 | 目录 |
+|---|---|---|---|
+| **网页版** | 单个 HTML 文件，手机浏览器打开即用，可「添加到主屏幕」 | 任意现代浏览器 | `web/` |
+| **SwiftUI 版** | 全新 Liquid Glass 界面，完整玻璃材质与形变动效 | iOS 26 | `swiftui/` |
+| **原生版** | Objective-C + UIKit，无 WebView，老机型友好 | iOS 15 | `native/` |
+| **壳版** | WKWebView 套同一个网页，拿到原生导出/分享能力 | iOS 15 | `hybrid/` |
+
+---
+
+## 功能
+
+- **记工**：每天每人可记「半天 / 一天 / 休息 / 自定义小时数」，默认一天算 9 小时
+- **自动锁定**：当天记录默认锁定，需手动解锁才能改；切换日期、切后台、闲置 90 秒自动重新锁定
+- **汇总**：按人统计工日，可设日薪自动算工资；点某人一行展开整月日历
+- **日历**：整月网格，上班格标「一天」或小时数，休息格标「休息」，今天有描边
+- **明细 / 设置**：逐条记录按日期倒序查看、导出 JSON 备份、从剪贴板恢复
+
+## 视觉设计（SwiftUI 版）
+
+按要求完全采用 iOS 26/27 的 **Liquid Glass** 材质，不使用任何 `.ultraThinMaterial` 手搓毛玻璃——那在 26+ 上会和系统材质打架。
+
+| 位置 | 用的 API |
+|---|---|
+| 所有卡片 | `.glassEffect(.regular, in: .rect(cornerRadius:))` |
+| 多个卡片分组 | `GlassEffectContainer(spacing:)`，保证玻璃之间能互相采样 |
+| 圆形按钮 | `.buttonStyle(.glass)` |
+| 选中态 | `.glassEffect(.regular.tint(color), ...)` 染色 |
+| 标签栏 | 系统 `TabView`，配 `.tabBarMinimizeBehavior(.onScrollDown)` 随滚动收起 |
+| 弹层 | `.presentationDetents` + 系统 sheet 玻璃底板 |
+
+关键一点：**玻璃必须有东西可以折射**。所以每页底层铺了 `AuroraBackground`——四团大半径模糊光斑（蓝、浅蓝、绿、橙），玻璃层浮在上面才有厚度和色彩流动感。纯白底上放玻璃只会得到一片灰。
+
+配色沿用 App 图标：蓝色主调 `#2664EB`，绿色表示上班/完成，橙色表示休息。
+
+## 目录结构
+
+```
+.
+├── web/index.html              网页版（单文件，无依赖）
+├── swiftui/                    SwiftUI 版（Liquid Glass）
+│   ├── Sources/
+│   │   ├── JigongbenApp.swift  @main + TabView
+│   │   ├── Store.swift         数据层（与网页版同一套 JSON）
+│   │   ├── Theme.swift         配色、光斑背景、玻璃卡片修饰器
+│   │   ├── EntryView.swift     记工页 + 记录弹层
+│   │   ├── SummaryView.swift   汇总页 + 出勤日历
+│   │   ├── ListView.swift      明细页
+│   │   └── SettingsView.swift  设置 / 备份恢复
+│   ├── Resources/Info.plist
+│   └── build.sh
+├── native/                     Obj-C + UIKit 版
+│   ├── src/
+│   │   ├── JGStore.h/m         数据层
+│   │   ├── JGUI.h/m            配色与控件工厂
+│   │   ├── JGEntryVC.h/m       记工页
+│   │   ├── JGSummaryVC.h/m     汇总页 + 日历网格
+│   │   ├── JGListVC.h/m        明细页
+│   │   ├── JGSettingsVC.h/m    设置页 + 备份恢复
+│   │   └── JGTabBarController
+│   ├── Resources/{Info.plist, AppIcon/}
+│   └── build.sh
+├── hybrid/                     WKWebView 壳版
+│   ├── src/  www/  Resources/  build.sh
+└── .github/workflows/build.yml 两个 macOS runner 分别编译
+```
+
+## 构建
+
+### GitHub Actions（推荐，不用 Mac）
+
+推到 `main` 或手动触发 `Build IPA`：
+
+- `UIKit 版` job 跑在 `macos-15`，产出 `Jigongben-unsigned.ipa` 和 `Gongji-unsigned.ipa`
+- `SwiftUI 版` job 跑在 `macos-26`（Xcode 26，iOS 26 SDK），产出 `JigongbenSwift-unsigned.ipa`
+
+产物在 Actions 运行页的 Artifacts 里。打 `v*` tag 会自动发 Release，三个 IPA 直接可下载。
+
+### 本地 macOS
+
+```bash
+bash native/build.sh     # Obj-C + UIKit
+bash hybrid/build.sh     # WKWebView 壳版
+bash swiftui/build.sh    # SwiftUI + Liquid Glass（需 Xcode 26+）
+```
+
+### 本地 Linux 交叉编译
+
+只有 Obj-C 能走这条路，Swift 不行（Linux 没有 iOS 的 Swift 工具链）：
+
+```bash
+SDK=/path/to/iPhoneOS16.5.sdk bash native/build.sh
+```
+
+需要 clang 18 + `ld64.lld`，target `arm64-apple-ios16.0`，`-Wl,-platform_version -Wl,ios,16.0,16.5`。
+
+## 数据格式
+
+记录存在本地（网页版为 `localStorage["gongshi_v1"]`，原生版为 `UserDefaults` 同名 key），结构：
+
+```jsonc
+{
+  "workers": [{ "id": "w1", "name": "王辰光", "wage": 300 }],
+  "entries": {
+    "w1": {
+      "2026-12-03": 1,          // 一天
+      "2026-12-02": 0.5,        // 半天
+      "2026-12-01": { "r": 1 }, // 休息
+      "2026-11-30": { "h": 6 }  // 6 小时
+    }
+  },
+  "hpd": 9                      // 一天算几小时
+}
+```
+
+工日 = `小时数 ÷ hpd`。四个版本完全一致，备份文件可以任意互导。
+
+## 许可
+
+MIT

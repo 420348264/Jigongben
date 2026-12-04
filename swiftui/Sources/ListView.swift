@@ -10,9 +10,13 @@ struct Record: Identifiable {
 struct ListView: View {
     @EnvironmentObject var store: Store
 
+    @State private var month = Date()
+
+    private var prefix: String { Store.monthKey(month) }
+
     private var records: [Record] {
         var out: [Record] = []
-        for (day, rec) in store.data.days {
+        for (day, rec) in store.data.days where day.hasPrefix(prefix) {
             for (wid, e) in rec {
                 guard let w = store.data.workers.first(where: { $0.id == wid }) else { continue }
                 out.append(Record(id: "\(wid)|\(day)", worker: w, day: day, entry: e))
@@ -20,6 +24,8 @@ struct ListView: View {
         }
         return out.sorted { $0.day > $1.day }
     }
+
+    private var dayCount: Int { Set(records.map(\.day)).count }
 
     private var groups: [(day: String, items: [Record])] {
         Dictionary(grouping: records, by: { $0.day })
@@ -33,9 +39,7 @@ struct ListView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    PageHeader(title: "明细",
-                               subtitle: "共 \(records.count) 条记录")
-                        .padding(.top, 6)
+                    header
 
                     if records.isEmpty {
                         emptyState
@@ -52,12 +56,32 @@ struct ListView: View {
         }
     }
 
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("明细")
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize()
+
+                MonthStepper(month: $month)
+
+                Spacer(minLength: 6)
+            }
+
+            Text("\(dayCount) 天 · \(records.count) 条记录")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.inkSoft)
+        }
+        .padding(.top, 6)
+    }
+
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "tray")
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(Palette.inkSoft.opacity(0.5))
-            Text("还没有任何记录")
+            Text("这个月还没有记录")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
         }

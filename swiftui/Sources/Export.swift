@@ -98,14 +98,14 @@ struct SummaryExportCard: View {
 
     private var totals: some View {
         HStack(spacing: 0) {
-            totalBlock(title: "总工日", value: Fmt.days(totalDays), unit: "工日", tint: accent)
+            totalBlock(title: "工日合计", value: Fmt.days(totalDays), unit: "工日", tint: accent)
 
             Rectangle()
                 .fill(ink.opacity(0.08))
                 .frame(width: 1, height: 34)
 
             if let w = totalWage {
-                totalBlock(title: "总工资", value: Fmt.money(w), unit: "元", tint: green)
+                totalBlock(title: "工资合计", value: Fmt.money(w), unit: "元", tint: green)
             } else {
                 totalBlock(title: "出勤人数", value: "\(workingCount)", unit: "人", tint: green)
             }

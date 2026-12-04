@@ -353,12 +353,45 @@ final class Store: ObservableObject {
 
     /// 指定月份内的工日
     func days(_ workerID: String, inMonthOf date: Date) -> Double {
-        let prefix = String(Self.key(date).prefix(7))
+        let prefix = Self.monthKey(date)
         var sum = 0.0
         for (day, rec) in data.days where day.hasPrefix(prefix) {
             if let e = rec[workerID] { sum += e.workDays(hpd: data.hpd) }
         }
         return sum
+    }
+
+    // MARK: 按月统计（汇总页 / 明细页的月份调节用这一组）
+
+    static func monthKey(_ date: Date) -> String { String(key(date).prefix(7)) }
+
+    static func monthTitle(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy年M月"
+        return f.string(from: date)
+    }
+
+    /// 该月所有工人的工日合计
+    func monthUnits(_ month: Date) -> Double {
+        var sum = 0.0
+        for w in data.workers { sum += days(w.id, inMonthOf: month) }
+        return sum
+    }
+
+    /// 该月有出勤记录的人数
+    func monthWorkingCount(_ month: Date) -> Int {
+        data.workers.filter { days($0.id, inMonthOf: month) > 0 }.count
+    }
+
+    func wage(_ worker: Worker, inMonthOf month: Date) -> Double? {
+        guard worker.rate > 0 else { return nil }
+        return days(worker.id, inMonthOf: month) * worker.rate
+    }
+
+    func hasRecords(inMonthOf month: Date) -> Bool {
+        let prefix = Self.monthKey(month)
+        return data.days.keys.contains { $0.hasPrefix(prefix) }
     }
 
     func totalWage(_ worker: Worker) -> Double? {

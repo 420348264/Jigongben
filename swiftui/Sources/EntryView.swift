@@ -144,6 +144,11 @@ struct EntryView: View {
     }
 
     // MARK: 锁定
+    //
+    // 不用红/绿：这两个颜色在屏幕上亮度接近、又都很饱和，来回切换最扎眼。
+    // 改成「锁定=中性灰、解锁=品牌蓝」——
+    // 锁定是常态，应该安静地退到背景里；解锁是临时编辑态，才需要被看见。
+    // 同时带上文字，不靠颜色单独传达状态。
 
     private var lockButton: some View {
         Button {
@@ -156,28 +161,26 @@ struct EntryView: View {
                 haptic()
             }
         } label: {
-            Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(
-                    Circle().fill(
-                        LinearGradient(
-                            colors: unlocked
-                                ? [Palette.green.opacity(0.90), Palette.green]
-                                : [Palette.rose.opacity(0.90), Palette.rose],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                )
-                .overlay(
-                    Circle().strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8)
-                )
-                .shadow(color: (unlocked ? Palette.green : Palette.rose).opacity(0.26),
-                        radius: 8, y: 3)
+            HStack(spacing: 5) {
+                Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text(unlocked ? "已解锁" : "已锁定")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(unlocked ? Color.white : Palette.inkSoft)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                Capsule().fill(unlocked ? Palette.accent : Color.white.opacity(0.55))
+            )
+            .overlay(
+                Capsule().strokeBorder(unlocked ? Color.clear : Color.black.opacity(0.06),
+                                       lineWidth: 1)
+            )
+            .shadow(color: unlocked ? Palette.accent.opacity(0.22) : Color.clear, radius: 7, y: 3)
         }
         .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.18), value: unlocked)
         .accessibilityLabel(unlocked ? "已解锁，点按锁定" : "已锁定，点按解锁")
     }
 
@@ -344,7 +347,8 @@ struct EntryView: View {
                 .foregroundStyle(Palette.accent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .glassCard(cornerRadius: 18)
+                .background(Capsule().fill(Color.white.opacity(0.55)))
+                .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
             }
             .buttonStyle(.plain)
 

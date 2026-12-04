@@ -4,21 +4,23 @@ import UIKit
 struct SummaryView: View {
     @EnvironmentObject var store: Store
 
+    @State private var month = Date()
     @State private var detailWorker: Worker?
     @State private var exportImage: ExportImage?
     @State private var toast: String?
 
-    private var grandDays: Double {
-        store.data.workers.reduce(0) { $0 + store.totalDays($1.id) }
-    }
+    // 汇总口径改成一月一算：所有数字都只算当前选中的这个月
+    private var grandDays: Double { store.monthUnits(month) }
 
     private var grandWage: Double {
-        store.data.workers.reduce(0) { $0 + (store.totalWage($1) ?? 0) }
+        store.data.workers.reduce(0) { $0 + (store.wage($1, inMonthOf: month) ?? 0) }
     }
 
     private var hasWage: Bool {
         store.data.workers.contains { $0.rate > 0 }
     }
+
+    private var workingCount: Int { store.monthWorkingCount(month) }
 
     var body: some View {
         ZStack {
@@ -26,14 +28,7 @@ struct SummaryView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    HStack(alignment: .top) {
-                        PageHeader(title: "汇总",
-                                   subtitle: "累计 · 共 \(store.data.workers.count) 人")
-                        Spacer(minLength: 8)
-                        exportMenu
-                    }
-                    .padding(.top, 6)
-
+                    header
                     totalsCard
 
                     GlassEffectContainer(spacing: 10) {
@@ -59,9 +54,33 @@ struct SummaryView: View {
         }
         .overlay(alignment: .bottom) { toastBubble }
         .sheet(item: $detailWorker) { worker in
-            CalendarSheet(worker: worker)
+            CalendarSheet(worker: worker, month: month)
                 .environmentObject(store)
         }
+    }
+
+    // MARK: 页头
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("汇总")
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize()
+
+                MonthStepper(month: $month)
+
+                Spacer(minLength: 6)
+
+                exportMenu
+            }
+
+            Text("共 \(store.data.workers.count) 人 · 当月 \(workingCount) 人出勤")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.inkSoft)
+        }
+        .padding(.top, 6)
     }
 
     // MARK: 导出
@@ -83,18 +102,22 @@ struct SummaryView: View {
                 Label("复制为文字", systemImage: "doc.on.doc")
             }
         } label: {
-            Image(systemName: "square.and.arrow.up")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.accent)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.white.opacity(0.62)))
-                .overlay(Circle().strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
+            HStack(spacing: 5) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("分享")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(Palette.accent)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: .capsule)
         }
     }
 
     private var exportRows: [ExportRow] {
         store.data.workers.map { w in
-            let d = store.totalDays(w.id)
+            let d = store.days(w.id, inMonthOf: month)
             return ExportRow(id: w.id,
                              name: w.name,
                              days: d,
@@ -102,15 +125,8 @@ struct SummaryView: View {
         }
     }
 
-    /// 数据覆盖的日期区间，导出图里用来交代口径
-    private var rangeText: String {
-        let keys = store.data.days.keys.sorted()
-        guard let first = keys.first, let last = keys.last else { return "暂无记录" }
-        func pretty(_ k: String) -> String {
-            k.replacingOccurrences(of: "-", with: ".")
-        }
-        return "\(pretty(first)) 至 \(pretty(last))"
-    }
+    /// 导出图 / 复制文字里交代口径：一次只汇一个月
+    private var rangeText: String { Store.monthTitle(month) }
 
     @MainActor
     private func exportAsImage() {
@@ -179,19 +195,15 @@ struct SummaryView: View {
 
     private var totalsCard: some View {
         HStack(spacing: 0) {
-            statBlock(title: "总工日", value: Fmt.days(grandDays), unit: "工日", tint: Palette.accent)
+            statBlock(title: "当月工日", value: Fmt.days(grandDays), unit: "工日", tint: Palette.accent)
             Divider().frame(height: 38).opacity(0.35)
-            statBlock(title: hasWage ? "总工资" : "出勤人数",
+            statBlock(title: hasWage ? "当月工资" : "出勤人数",
                       value: hasWage ? Fmt.money(grandWage) : String(workingCount),
                       unit: hasWage ? "元" : "人",
                       tint: Palette.green)
         }
         .padding(.vertical, 16)
         .glassCard(cornerRadius: 24)
-    }
-
-    private var workingCount: Int {
-        store.data.workers.filter { store.totalDays($0.id) > 0 }.count
     }
 
     private func statBlock(title: String, value: String, unit: String, tint: Color) -> some View {
@@ -214,8 +226,8 @@ struct SummaryView: View {
     // MARK: 工人行
 
     private func workerRow(_ worker: Worker) -> some View {
-        let days = store.totalDays(worker.id)
-        let wage = store.totalWage(worker)
+        let days = store.days(worker.id, inMonthOf: month)
+        let wage = store.wage(worker, inMonthOf: month)
 
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -274,16 +286,16 @@ struct CalendarSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let worker: Worker
-    @State private var month = Date()
+    @State private var month: Date
+
+    init(worker: Worker, month: Date = Date()) {
+        self.worker = worker
+        _month = State(initialValue: month)
+    }
 
     private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
 
-    private var monthName: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "yyyy年M月"
-        return f.string(from: month)
-    }
+    private var monthName: String { Store.monthTitle(month) }
 
     private var monthDays: Double {
         store.days(worker.id, inMonthOf: month)

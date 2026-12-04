@@ -105,6 +105,64 @@ struct PageHeader: View {
     }
 }
 
+// MARK: - 月份调节器
+//
+// 放在页头标题右边：‹ 2026年12月 ›
+// 点中间的月份回到当月 —— 翻远了不用一格格点回来。
+
+struct MonthStepper: View {
+    @Binding var month: Date
+
+    private var label: String { Store.monthTitle(month) }
+
+    private var isCurrentMonth: Bool {
+        Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            arrow("chevron.left") { shift(-1) }
+
+            Button {
+                guard !isCurrentMonth else { return }
+                withAnimation(.easeOut(duration: 0.18)) { month = Date() }
+            } label: {
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(minWidth: 80)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("当前 \(label)，点按回到本月")
+
+            arrow("chevron.right") { shift(1) }
+        }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    private func arrow(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Palette.accent)
+                .frame(width: 26, height: 26)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func shift(_ delta: Int) {
+        if let m = Calendar.current.date(byAdding: .month, value: delta, to: month) {
+            withAnimation(.easeOut(duration: 0.18)) { month = m }
+        }
+    }
+}
+
 // MARK: - 数值格式化
 
 enum Fmt {

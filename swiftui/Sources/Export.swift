@@ -241,7 +241,7 @@ struct ImagePreviewSheet: View {
                         Text("导出预览")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(Color.white)
-                        Text("长按图片也可以直接保存")
+                        Text("可保存到相册，或从分享面板发给微信")
                             .font(.system(size: 11))
                             .foregroundStyle(Color.white.opacity(0.45))
                     }

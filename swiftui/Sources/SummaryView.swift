@@ -1,17 +1,12 @@
 import SwiftUI
+import UIKit
 
 struct SummaryView: View {
     @EnvironmentObject var store: Store
 
-    @State private var month = Date()
     @State private var detailWorker: Worker?
-
-    private var monthName: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "yyyy年M月"
-        return f.string(from: month)
-    }
+    @State private var exportImage: ExportImage?
+    @State private var toast: String?
 
     private var grandDays: Double {
         store.data.workers.reduce(0) { $0 + store.totalDays($1.id) }
@@ -31,8 +26,13 @@ struct SummaryView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    PageHeader(title: "汇总", subtitle: monthName)
-                        .padding(.top, 6)
+                    HStack(alignment: .top) {
+                        PageHeader(title: "汇总",
+                                   subtitle: "累计 · 共 \(store.data.workers.count) 人")
+                        Spacer(minLength: 8)
+                        exportMenu
+                    }
+                    .padding(.top, 6)
 
                     totalsCard
 
@@ -53,10 +53,125 @@ struct SummaryView: View {
                 .padding(.bottom, 120)
             }
             .scrollIndicators(.hidden)
+            .sheet(item: $exportImage) { item in
+                ImagePreviewSheet(image: item.image)
+            }
         }
+        .overlay(alignment: .bottom) { toastBubble }
         .sheet(item: $detailWorker) { worker in
             CalendarSheet(worker: worker)
                 .environmentObject(store)
+        }
+    }
+
+    // MARK: 导出
+
+    private var exportMenu: some View {
+        Menu {
+            Button {
+                // 等菜单收起的动画走完再渲染并弹预览，
+                // 否则 sheet 有可能被正在消失的菜单吞掉
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    Task { @MainActor in exportAsImage() }
+                }
+            } label: {
+                Label("导出为图片", systemImage: "photo.on.rectangle")
+            }
+            Button {
+                copySummaryText()
+            } label: {
+                Label("复制为文字", systemImage: "doc.on.doc")
+            }
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.accent)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(Color.white.opacity(0.62)))
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
+        }
+    }
+
+    private var exportRows: [ExportRow] {
+        store.data.workers.map { w in
+            let d = store.totalDays(w.id)
+            return ExportRow(id: w.id,
+                             name: w.name,
+                             days: d,
+                             wage: w.rate > 0 ? d * w.rate : nil)
+        }
+    }
+
+    /// 数据覆盖的日期区间，导出图里用来交代口径
+    private var rangeText: String {
+        let keys = store.data.days.keys.sorted()
+        guard let first = keys.first, let last = keys.last else { return "暂无记录" }
+        func pretty(_ k: String) -> String {
+            k.replacingOccurrences(of: "-", with: ".")
+        }
+        return "\(pretty(first)) 至 \(pretty(last))"
+    }
+
+    @MainActor
+    private func exportAsImage() {
+        let card = SummaryExportCard(
+            rows: exportRows,
+            totalDays: grandDays,
+            totalWage: hasWage ? grandWage : nil,
+            workingCount: workingCount,
+            hpd: store.data.hpd,
+            generated: Date(),
+            rangeText: rangeText
+        )
+
+        let renderer = ImageRenderer(content: card)
+        renderer.scale = 3              // 1200px 宽，发微信不糊
+        renderer.isOpaque = true
+
+        guard let img = renderer.uiImage else {
+            flash("生成图片失败，再试一次")
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        exportImage = ExportImage(image: img)
+    }
+
+    private func copySummaryText() {
+        var lines: [String] = []
+        lines.append("【记工汇总】\(rangeText)")
+        for r in exportRows {
+            var line = "\(r.name)  \(Fmt.days(r.days)) 个工"
+            if let w = r.wage { line += "  \(Fmt.money(w)) 元" }
+            lines.append(line)
+        }
+        var totalLine = "合计  \(Fmt.days(grandDays)) 个工"
+        if hasWage { totalLine += "  \(Fmt.money(grandWage)) 元" }
+        lines.append(totalLine)
+        lines.append("（一天按 \(Fmt.days(store.data.hpd)) 小时折算）")
+
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        flash("已复制，可直接粘贴到微信")
+    }
+
+    @ViewBuilder
+    private var toastBubble: some View {
+        if let toast {
+            Text(toast)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .glassCard(cornerRadius: 14)
+                .padding(.bottom, 100)
+                .transition(.opacity)
+        }
+    }
+
+    private func flash(_ msg: String) {
+        withAnimation { toast = msg }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
+            withAnimation { toast = nil }
         }
     }
 

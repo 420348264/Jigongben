@@ -433,6 +433,12 @@ final class Store: ObservableObject {
         return sum
     }
 
+    /// 这一天是不是每个工人都已经记过（休息也算记过），用于自动上锁
+    func allRecorded(_ day: String) -> Bool {
+        guard !data.workers.isEmpty, let rec = data.days[day] else { return false }
+        return data.workers.allSatisfy { rec[$0.id] != nil }
+    }
+
     /// 把当天还没记的人统一记成一天，返回实际改动的人数
     @discardableResult
     func fillAll(_ day: String) -> Int {

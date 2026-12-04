@@ -469,7 +469,7 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
             Spacer()
-            Text("v3.2 · iOS 27")
+            Text("v3.3 · iOS 27")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.inkSoft)
         }

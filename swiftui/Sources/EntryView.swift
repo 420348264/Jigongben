@@ -74,7 +74,11 @@ struct EntryView: View {
                 stopIdleTimer()
             }
         }
-        .onDisappear { stopIdleTimer() }
+        .onDisappear {
+            // 离开记工页（切到其他 Tab）即上锁
+            store.unlockedDays.removeAll()
+            stopIdleTimer()
+        }
     }
 
     private var hoursAlert: Binding<Bool> {
@@ -153,11 +157,28 @@ struct EntryView: View {
             }
         } label: {
             Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(unlocked ? Palette.orange : Palette.accent)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
+                .background(
+                    Circle().fill(
+                        LinearGradient(
+                            colors: unlocked
+                                ? [Palette.green.opacity(0.90), Palette.green]
+                                : [Palette.rose.opacity(0.90), Palette.rose],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                )
+                .overlay(
+                    Circle().strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8)
+                )
+                .shadow(color: (unlocked ? Palette.green : Palette.rose).opacity(0.26),
+                        radius: 8, y: 3)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.plain)
+        .accessibilityLabel(unlocked ? "已解锁，点按锁定" : "已锁定，点按解锁")
     }
 
     private func startIdleTimer() {
@@ -243,6 +264,7 @@ struct EntryView: View {
 
     private func tapKind(_ kind: Entry, _ w: Worker) {
         guard unlocked else { flash("先点右上角解锁才能修改"); return }
+        let wasComplete = store.allRecorded(dayKey)
         // 再点一次已选中的项 = 取消记录，与 Obj-C 版行为一致
         if isKind(store.entry(w.id, dayKey), kind) {
             store.setEntry(nil, for: w.id, day: dayKey)
@@ -251,6 +273,7 @@ struct EntryView: View {
         }
         haptic()
         resetIdle()
+        autoLockIfJustCompleted(wasComplete)
     }
 
     private func tapHours(_ w: Worker) {
@@ -274,10 +297,21 @@ struct EntryView: View {
             flash("小时数填得不对")
             return
         }
+        let wasComplete = store.allRecorded(dayKey)
         store.setEntry(.hours(h), for: w.id, day: dayKey)
         haptic()
         resetIdle()
         hoursTarget = nil
+        autoLockIfJustCompleted(wasComplete)
+    }
+
+    /// 最后一个工人记完的那一刻自动上锁。
+    /// 只认「从没记全 → 记全」这一次跳变：解锁后回头改一个已记全的日子不会被立刻锁住。
+    private func autoLockIfJustCompleted(_ wasComplete: Bool) {
+        guard !wasComplete, store.allRecorded(dayKey) else { return }
+        store.unlockedDays.remove(dayKey)
+        stopIdleTimer()
+        flash("所有人都记好了，已自动上锁")
     }
 
     // MARK: 底部批量操作
@@ -286,10 +320,17 @@ struct EntryView: View {
         HStack(spacing: 10) {
             Button {
                 guard unlocked else { flash("先点右上角解锁才能修改"); return }
+                let wasComplete = store.allRecorded(dayKey)
                 let n = store.fillAll(dayKey)
                 if n > 0 {
                     haptic()
                     resetIdle()
+                }
+                if !wasComplete, store.allRecorded(dayKey) {
+                    store.unlockedDays.remove(dayKey)
+                    stopIdleTimer()
+                    flash("已记好全部 \(store.data.workers.count) 人 · 已上锁")
+                } else if n > 0 {
                     flash("已把 \(n) 人记为一天")
                 } else {
                     flash("今天都已经记过了")

@@ -81,16 +81,16 @@ struct SettingsView: View {
             }
 
             HStack(spacing: 12) {
+                Text("半天按 \(Fmt.days(store.data.hpd / 2)) 小时计")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.inkSoft)
+                Spacer()
                 roundButton("minus") {
                     store.setHPD(max(1, store.data.hpd - 0.5))
                 }
                 roundButton("plus") {
                     store.setHPD(min(24, store.data.hpd + 0.5))
                 }
-                Spacer()
-                Text("半天按 \(Fmt.days(store.data.hpd / 2)) 小时计")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.inkSoft)
             }
         }
         .padding(16)
@@ -469,7 +469,7 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
             Spacer()
-            Text("v3.5 · iOS 27")
+            Text("v3.6 · iOS 27")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.inkSoft)
         }

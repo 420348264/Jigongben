@@ -13,6 +13,8 @@ struct EntryView: View {
     @State private var hoursTarget: Worker?
     @State private var hoursText = ""
     @State private var noteTarget: Worker?
+    @State private var showDayPicker = false
+    @State private var pickerMonth = Date()
 
     private var dayKey: String { Store.key(cursor) }
     private var unlocked: Bool { store.unlockedDays.contains(dayKey) }
@@ -32,6 +34,16 @@ struct EntryView: View {
                     .padding(.top, 6)
 
                     dateBar
+
+                    if showDayPicker {
+                        DayPickerPanel(month: $pickerMonth, selected: cursor) { d in
+                            pickDay(d)
+                        }
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.94, anchor: .top).combined(with: .opacity),
+                            removal: .scale(scale: 0.94, anchor: .top).combined(with: .opacity)
+                        ))
+                    }
 
                     GlassEffectContainer(spacing: 10) {
                         VStack(spacing: 10) {
@@ -71,7 +83,7 @@ struct EntryView: View {
             }
             .environmentObject(store)
         }
-        .onChange(of: cursor) { _, _ in
+        .onChange(of: dayKey) { _, _ in
             store.unlockedDays.removeAll()
             stopIdleTimer()
         }
@@ -83,6 +95,7 @@ struct EntryView: View {
         }
         .onDisappear {
             // 离开记工页（切到其他 Tab）即上锁
+            showDayPicker = false
             store.unlockedDays.removeAll()
             stopIdleTimer()
         }
@@ -107,14 +120,37 @@ struct EntryView: View {
 
             Spacer()
 
-            VStack(spacing: 1) {
-                Text(dayTitle)
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Palette.ink)
-                Text(daySubtitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.inkSoft)
+            // 日期整块可点：面板紧贴日期条下方展开，手指不用离开原来的位置
+            Button {
+                if showDayPicker {
+                    withAnimation(.snappy(duration: 0.24)) { showDayPicker = false }
+                } else {
+                    pickerMonth = cursor
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        showDayPicker = true
+                    }
+                }
+            } label: {
+                VStack(spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(dayTitle)
+                            .font(.system(size: 17, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Palette.ink)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Palette.accent.opacity(0.8))
+                            .rotationEffect(.degrees(showDayPicker ? 180 : 0))
+                    }
+                    Text(daySubtitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.inkSoft)
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("选择日期")
 
             Spacer()
 
@@ -148,6 +184,14 @@ struct EntryView: View {
         if let d = Calendar.current.date(byAdding: .day, value: delta, to: cursor) {
             cursor = d
         }
+    }
+
+    private func pickDay(_ d: Date) {
+        withAnimation(.snappy(duration: 0.24)) {
+            pickerMonth = d
+            showDayPicker = false
+        }
+        cursor = Calendar.current.startOfDay(for: d)
     }
 
     // MARK: 锁定
@@ -641,6 +685,155 @@ struct NoteEditorSheet: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 focused = true
             }
+        }
+    }
+}
+
+// MARK: - 记工页日期选择面板
+//
+// 直接从日期条下面长出来（内联展开），不走底部 sheet：手指刚点在日期上，
+// 面板就在指尖下方，不用把手移到屏幕底部。
+// 格子里带状态点：蓝 = 当天全部工人记完，橙 = 只记了一部分，无点 = 没记。
+
+struct DayPickerPanel: View {
+    @EnvironmentObject var store: Store
+    @Binding var month: Date
+    let selected: Date
+    let onPick: (Date) -> Void
+
+    private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+
+    private var gridCells: [Date?] { store.monthGrid(for: month) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Button { shift(-1) } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.glass)
+
+                Spacer()
+
+                Text(Store.monthTitle(month))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Palette.ink)
+
+                Spacer()
+
+                Button { shift(1) } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.glass)
+            }
+            .padding(.horizontal, 2)
+
+            HStack(spacing: 4) {
+                ForEach(weekdays, id: \.self) { w in
+                    Text(w)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.inkSoft)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
+                spacing: 4
+            ) {
+                ForEach(gridCells.indices, id: \.self) { i in
+                    if let date = gridCells[i] {
+                        dayCell(date)
+                    } else {
+                        Color.clear.frame(height: 38)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    dotLegend(color: Palette.accent, text: "记全")
+                    dotLegend(color: Palette.orange, text: "未记完")
+                }
+                Spacer()
+                Button {
+                    onPick(Date())
+                } label: {
+                    Text("回到今天")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Palette.accent.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 2)
+        }
+        .padding(12)
+        .glassCard(cornerRadius: 22)
+    }
+
+    private func shift(_ delta: Int) {
+        if let m = Calendar.current.date(byAdding: .month, value: delta, to: month) {
+            month = m
+        }
+    }
+
+    private func dayCell(_ date: Date) -> some View {
+        let key = Store.key(date)
+        let isSelected = Calendar.current.isDate(date, inSameDayAs: selected)
+        let isToday = Calendar.current.isDateInToday(date)
+        let hasRecord = store.data.days[key] != nil
+        let allDone = store.allRecorded(key)
+        let dayNum = Calendar.current.component(.day, from: date)
+
+        return Button {
+            onPick(date)
+        } label: {
+            VStack(spacing: 2) {
+                Text("\(dayNum)")
+                    .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .rounded))
+                    .foregroundStyle(isSelected ? Color.white : Palette.ink)
+                Circle()
+                    .fill(dotColor(hasRecord: hasRecord, allDone: allDone, isSelected: isSelected))
+                    .frame(width: 4, height: 4)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? Palette.accent
+                          : (isToday ? Palette.accent.opacity(0.10) : Color.clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isToday && !isSelected ? Palette.accent.opacity(0.65) : .clear,
+                                  lineWidth: 1.2)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dotColor(hasRecord: Bool, allDone: Bool, isSelected: Bool) -> Color {
+        guard hasRecord else { return .clear }
+        if isSelected { return Color.white.opacity(allDone ? 0.95 : 0.55) }
+        return allDone ? Palette.accent : Palette.orange
+    }
+
+    private func dotLegend(color: Color, text: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text(text)
+                .font(.system(size: 10.5))
+                .foregroundStyle(Palette.inkSoft)
         }
     }
 }

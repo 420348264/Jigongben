@@ -475,7 +475,8 @@ struct CalendarSheet: View {
     private func tint(_ entry: Entry) -> Color {
         switch entry {
         case .rest: return Palette.orange
-        default:    return Palette.green
+        case .full: return Palette.green
+        case .half, .hours: return Palette.accent
         }
     }
 
@@ -483,17 +484,19 @@ struct CalendarSheet: View {
         guard let entry else { return .clear }
         switch entry {
         case .rest: return Palette.orange.opacity(0.14)
-        default:    return Palette.green.opacity(0.14)
+        case .full: return Palette.green.opacity(0.14)
+        case .half, .hours: return Palette.accent.opacity(0.14)
         }
     }
 
     private var legend: some View {
-        HStack(spacing: 14) {
-            legendItem(color: Palette.green, text: "上班")
+        HStack(spacing: 9) {
+            legendItem(color: Palette.green, text: "一天")
+            legendItem(color: Palette.accent, text: "非全天")
             legendItem(color: Palette.orange, text: "休息")
             legendItem(color: Palette.inkSoft.opacity(0.3), text: "未记")
             legendItem(color: Palette.accent, text: "有备注", round: true)
-            Spacer()
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 4)
     }
@@ -510,8 +513,9 @@ struct CalendarSheet: View {
                 }
             }
             Text(text)
-                .font(.system(size: 11))
+                .font(.system(size: 10.5))
                 .foregroundStyle(Palette.inkSoft)
+                .lineLimit(1)
         }
     }
 
@@ -606,7 +610,11 @@ struct DayDetailSheet: View {
 
     private var entryTint: Color {
         guard let entry else { return Palette.inkSoft }
-        return entry == .rest ? Palette.orange : Palette.green
+        switch entry {
+        case .rest: return Palette.orange
+        case .full: return Palette.green
+        case .half, .hours: return Palette.accent
+        }
     }
 
     var body: some View {

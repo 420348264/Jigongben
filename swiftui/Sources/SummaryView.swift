@@ -287,6 +287,7 @@ struct CalendarSheet: View {
 
     let worker: Worker
     @State private var month: Date
+    @State private var detail: DayDetail?
 
     init(worker: Worker, month: Date = Date()) {
         self.worker = worker
@@ -301,6 +302,17 @@ struct CalendarSheet: View {
         store.days(worker.id, inMonthOf: month)
     }
 
+    /// 该月写过备注的日期（倒序）
+    private var noteDays: [String] {
+        store.monthNoteDays(worker.id, inMonthOf: month)
+    }
+
+    private var subtitle: String {
+        var s = "本月 \(Fmt.days(monthDays)) 工日"
+        if !noteDays.isEmpty { s += " · 备注 \(noteDays.count) 天" }
+        return s
+    }
+
     var body: some View {
         ZStack {
             AuroraBackground()
@@ -311,7 +323,7 @@ struct CalendarSheet: View {
                             Text(worker.name)
                                 .font(.system(size: 24, weight: .bold, design: .rounded))
                                 .foregroundStyle(Palette.ink)
-                            Text("本月 \(Fmt.days(monthDays)) 工日")
+                            Text(subtitle)
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(Palette.inkSoft)
                         }
@@ -331,6 +343,7 @@ struct CalendarSheet: View {
                     monthBar
                     grid
                     legend
+                    noteList
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 40)
@@ -339,6 +352,10 @@ struct CalendarSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .sheet(item: $detail) { item in
+            DayDetailSheet(worker: worker, day: item.day)
+                .environmentObject(store)
+        }
     }
 
     private var monthBar: some View {
@@ -403,32 +420,56 @@ struct CalendarSheet: View {
     private func dayCell(_ date: Date) -> some View {
         let key = Store.key(date)
         let entry = store.entry(worker.id, key)
+        let note = store.note(worker.id, key)
         let isToday = Calendar.current.isDateInToday(date)
         let dayNum = Calendar.current.component(.day, from: date)
 
-        return VStack(spacing: 1) {
-            Text("\(dayNum)")
-                .font(.system(size: 14, weight: entry == nil ? .medium : .semibold, design: .rounded))
-                .foregroundStyle(entry == nil ? Palette.inkSoft.opacity(0.55) : Palette.ink)
+        return Button {
+            detail = DayDetail(id: key, day: key)
+        } label: {
+            VStack(spacing: 1) {
+                Text("\(dayNum)")
+                    .font(.system(size: 14, weight: entry == nil ? .medium : .semibold, design: .rounded))
+                    .foregroundStyle(entry == nil ? Palette.inkSoft.opacity(0.55) : Palette.ink)
 
-            if let entry {
-                Text(entry.shortLabel(hpd: store.data.hpd))
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundStyle(tint(entry))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if let entry {
+                    Text(entry.shortLabel(hpd: store.data.hpd))
+                        .font(.system(size: 8, weight: .medium))
+                        .foregroundStyle(tint(entry))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(background(entry))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(isToday ? Palette.accent.opacity(0.7) : .clear, lineWidth: 1.5)
+            )
+            // 有备注的格子右上角点一个小蓝点，点开格子能看全文
+            .overlay(alignment: .topTrailing) {
+                if note != nil {
+                    Circle()
+                        .fill(Palette.accent)
+                        .frame(width: 6, height: 6)
+                        .padding(5)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 54)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(background(entry))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(isToday ? Palette.accent.opacity(0.7) : .clear, lineWidth: 1.5)
-        )
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityText(dayNum: dayNum, entry: entry, note: note))
+    }
+
+    private func accessibilityText(dayNum: Int, entry: Entry?, note: String?) -> String {
+        var s = "\(dayNum)日"
+        if let entry { s += "，" + entry.shortLabel(hpd: store.data.hpd) }
+        if let note { s += "，备注：" + note }
+        return s
     }
 
     private func tint(_ entry: Entry) -> Color {
@@ -447,29 +488,203 @@ struct CalendarSheet: View {
     }
 
     private var legend: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             legendItem(color: Palette.green, text: "上班")
             legendItem(color: Palette.orange, text: "休息")
             legendItem(color: Palette.inkSoft.opacity(0.3), text: "未记")
+            legendItem(color: Palette.accent, text: "有备注", round: true)
             Spacer()
         }
         .padding(.horizontal, 4)
     }
 
-    private func legendItem(color: Color, text: String) -> some View {
+    private func legendItem(color: Color, text: String, round: Bool = false) -> some View {
         HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(color.opacity(0.8))
-                .frame(width: 9, height: 9)
+            Group {
+                if round {
+                    Circle().fill(color.opacity(0.9)).frame(width: 6, height: 6)
+                } else {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(color.opacity(0.8))
+                        .frame(width: 9, height: 9)
+                }
+            }
             Text(text)
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.inkSoft)
         }
     }
 
+    // MARK: 本月备注列表（把备注文字直接摊开，不用逐格点）
+
+    @ViewBuilder
+    private var noteList: some View {
+        if !noteDays.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("本月备注")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    Spacer()
+                    Text("\(noteDays.count) 天")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.inkSoft)
+                }
+
+                ForEach(noteDays, id: \.self) { day in
+                    if let note = store.note(worker.id, day) {
+                        Button {
+                            detail = DayDetail(id: day, day: day)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(shortDay(day))
+                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(Palette.accent)
+                                    .frame(width: 46, alignment: .leading)
+                                Text(note)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Palette.ink.opacity(0.86))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(14)
+            .glassCard(cornerRadius: 20)
+        }
+    }
+
+    /// "2026-12-23" → "12/23"（日历详情是整月，月份写出来更明确）
+    private func shortDay(_ key: String) -> String {
+        let parts = key.split(separator: "-")
+        guard parts.count == 3 else { return key }
+        let m = Int(parts[1]) ?? 0
+        let d = Int(parts[2]) ?? 0
+        return "\(m)/\(d)"
+    }
+
     private func shift(_ delta: Int) {
         if let m = Calendar.current.date(byAdding: .month, value: delta, to: month) {
             month = m
         }
+    }
+}
+
+// MARK: - 日历当日详情（打工时 + 备注）
+
+struct DayDetail: Identifiable {
+    let id: String
+    let day: String
+}
+
+struct DayDetailSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+
+    let worker: Worker
+    let day: String
+
+    private var dateTitle: String {
+        guard let d = Store.dayFormatter.date(from: day) else { return day }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 EEEE"
+        return f.string(from: d)
+    }
+
+    private var entry: Entry? { store.entry(worker.id, day) }
+    private var note: String? { store.note(worker.id, day) }
+
+    private var entryText: String {
+        guard let entry else { return "未记工时" }
+        return entry.shortLabel(hpd: store.data.hpd)
+    }
+
+    private var entryTint: Color {
+        guard let entry else { return Palette.inkSoft }
+        return entry == .rest ? Palette.orange : Palette.green
+    }
+
+    var body: some View {
+        ZStack {
+            AuroraBackground()
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(dateTitle)
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundStyle(Palette.ink)
+                        HStack(spacing: 6) {
+                            Text(worker.name)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Palette.inkSoft)
+                            Text(entryText)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(entryTint)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(entryTint.opacity(0.13)))
+                        }
+                    }
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Palette.inkSoft)
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.glass)
+                }
+                .padding(.top, 16)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "text.alignleft")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("备注")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(Palette.accent.opacity(0.9))
+
+                    if let note {
+                        ScrollView {
+                            Text(note)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Palette.ink.opacity(0.88))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxHeight: 130)
+                    } else {
+                        Text("这天没有写备注")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Palette.inkSoft.opacity(0.75))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.white.opacity(0.5))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.black.opacity(0.05), lineWidth: 1)
+                )
+
+                Text("备注在「记工」页解锁后修改")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.inkSoft.opacity(0.85))
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 10)
+        }
+        .presentationDetents([.height(320)])
+        .presentationDragIndicator(.visible)
     }
 }

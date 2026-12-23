@@ -83,6 +83,12 @@ struct StoreData: Codable {
     var workers: [Worker]
     var days: [String: [String: Entry]]
     var hpd: Double
+    /// 备注：{ "2026-12-23": { "w1": "上午城南工地，下午北苑" } }
+    ///
+    /// 单独开一个字段而不是塞进 days 的值里，是为了不破坏四端共用的
+    /// 工时编码（0.5 / 1 / {r:1} / {h:6}）。旧版本读这份 JSON 会忽略未知字段，
+    /// 所以带着备注的备份在网页版 / UIKit 版里仍然能正常打开。
+    var notes: [String: [String: String]]? = nil
 }
 
 // MARK: - iCloud 同步状态
@@ -341,6 +347,40 @@ final class Store: ObservableObject {
         save()
     }
 
+    // MARK: 备注（每天每人一条自由文本，独立于工时值存储）
+
+    func note(_ workerID: String, _ day: String) -> String? {
+        guard let s = data.notes?[day]?[workerID], !s.isEmpty else { return nil }
+        return s
+    }
+
+    func setNote(_ text: String?, for workerID: String, day: String) {
+        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var byDay = data.notes ?? [:]
+        var rec = byDay[day] ?? [:]
+        if t.isEmpty {
+            rec.removeValue(forKey: workerID)
+        } else {
+            rec[workerID] = t
+        }
+        if rec.isEmpty {
+            byDay.removeValue(forKey: day)
+        } else {
+            byDay[day] = rec
+        }
+        data.notes = byDay.isEmpty ? nil : byDay
+        save()
+    }
+
+    /// 某人某月写过备注的日期，按日期倒序
+    func monthNoteDays(_ workerID: String, inMonthOf month: Date) -> [String] {
+        let prefix = Self.monthKey(month)
+        guard let notes = data.notes else { return [] }
+        return notes.keys
+            .filter { $0.hasPrefix(prefix) && !(notes[$0]?[workerID] ?? "").isEmpty }
+            .sorted(by: >)
+    }
+
     // MARK: 统计
 
     func totalDays(_ workerID: String) -> Double {
@@ -436,6 +476,19 @@ final class Store: ObservableObject {
             } else {
                 data.days[day] = rec
             }
+        }
+        // 备注也跟着删掉，不然会留下找不到主人的孤儿文本
+        if var notes = data.notes {
+            for day in Array(notes.keys) {
+                var rec = notes[day] ?? [:]
+                rec.removeValue(forKey: id)
+                if rec.isEmpty {
+                    notes.removeValue(forKey: day)
+                } else {
+                    notes[day] = rec
+                }
+            }
+            data.notes = notes.isEmpty ? nil : notes
         }
         save()
     }

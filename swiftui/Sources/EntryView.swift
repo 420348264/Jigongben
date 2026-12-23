@@ -12,6 +12,7 @@ struct EntryView: View {
     @State private var toast: String?
     @State private var hoursTarget: Worker?
     @State private var hoursText = ""
+    @State private var noteTarget: Worker?
 
     private var dayKey: String { Store.key(cursor) }
     private var unlocked: Bool { store.unlockedDays.contains(dayKey) }
@@ -63,6 +64,12 @@ struct EntryView: View {
             Button("确定") { commitHours() }
         } message: {
             Text("\(hoursTarget?.name ?? "") · 一天按 \(Fmt.days(store.data.hpd)) 小时折算")
+        }
+        .sheet(item: $noteTarget) { w in
+            NoteEditorSheet(worker: w, day: dayKey) { msg in
+                if !msg.isEmpty { flash(msg) }
+            }
+            .environmentObject(store)
         }
         .onChange(of: cursor) { _, _ in
             store.unlockedDays.removeAll()
@@ -205,9 +212,10 @@ struct EntryView: View {
 
     private func workerCard(_ w: Worker) -> some View {
         let e = store.entry(w.id, dayKey)
+        let note = store.note(w.id, dayKey)
 
         return VStack(spacing: 9) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 ZStack {
                     Circle()
                         .fill(tint(e).opacity(0.15))
@@ -220,6 +228,13 @@ struct EntryView: View {
                 Text(w.name)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Palette.ink)
+                    .layoutPriority(1)
+
+                // 没写备注时，在姓名后面挂一个「＋备注」的小胶囊当入口；
+                // 写过了就不再占头行，改成卡片下方的一行正文。
+                if note == nil {
+                    noteAddChip(w)
+                }
 
                 Spacer(minLength: 6)
 
@@ -237,11 +252,73 @@ struct EntryView: View {
                 chip("休息", on: isKind(e, .rest), tint: Palette.orange) { tapKind(.rest, w) }
                 chip(hoursLabel(e), on: isHours(e), tint: Palette.green) { tapHours(w) }
             }
+
+            if let note {
+                noteRow(w, note)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
         .glassCard(cornerRadius: 20)
         .opacity(unlocked ? 1 : 0.82)
+    }
+
+    /// 空备注时的入口：贴在姓名后面，不占卡片高度
+    private func noteAddChip(_ w: Worker) -> some View {
+        Button { openNote(w) } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .bold))
+                Text("备注")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(Palette.inkSoft.opacity(unlocked ? 0.95 : 0.45))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .overlay(Capsule().strokeBorder(Palette.inkSoft.opacity(0.25), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("给\(w.name)写备注")
+    }
+
+    /// 有备注时显示在胶囊行下方：淡蓝底一行小字，点整行可改
+    private func noteRow(_ w: Worker, _ note: String) -> some View {
+        Button { openNote(w) } label: {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.accent.opacity(0.85))
+                    .padding(.top, 2)
+
+                Text(note)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Palette.ink.opacity(0.82))
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "pencil")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.inkSoft.opacity(0.55))
+                    .padding(.top, 2)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Palette.accent.opacity(0.07))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(w.name)的备注：\(note)，点按修改")
+    }
+
+    private func openNote(_ w: Worker) {
+        guard unlocked else { flash("先点右上角解锁才能修改"); return }
+        haptic()
+        noteTarget = w
     }
 
     private func chip(_ title: String, on: Bool, tint: Color,
@@ -434,6 +511,136 @@ struct EntryView: View {
                 .glassCard(cornerRadius: 14)
                 .padding(.bottom, 92)
                 .transition(.opacity)
+        }
+    }
+}
+
+// MARK: - 备注编辑弹层
+//
+// 只用来写文字，没有危险操作，所以做成小高度玻璃 sheet。
+// 保存逻辑全在这里，父视图只负责把 noteTarget 置上、拿回调弹气泡。
+
+struct NoteEditorSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+
+    let worker: Worker
+    let day: String
+    /// 完成回调：传入要显示的气泡文案，空串表示不提示
+    var onDone: (String) -> Void = { _ in }
+
+    @State private var text = ""
+    @State private var didLoad = false
+    @FocusState private var focused: Bool
+
+    private var dayTitle: String {
+        guard let d = Store.dayFormatter.date(from: day) else { return day }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 EEEE"
+        return f.string(from: d)
+    }
+
+    private var entryLabel: String {
+        guard let e = store.entry(worker.id, day) else { return "未记工时" }
+        return e.shortLabel(hpd: store.data.hpd)
+    }
+
+    private var trimmed: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        ZStack {
+            AuroraBackground()
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("备注")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundStyle(Palette.ink)
+                        Text("\(worker.name) · \(dayTitle) · \(entryLabel)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Palette.inkSoft)
+                    }
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Palette.inkSoft)
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.glass)
+                }
+                .padding(.top, 14)
+
+                TextField("比如：上午城南工地，下午北苑", text: $text, axis: .vertical)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(2...4)
+                    .focused($focused)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(0.58))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
+                    )
+
+                Text("写在哪儿干活、上午下午各在哪，方便月底对账时回看")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.inkSoft)
+
+                HStack(spacing: 10) {
+                    if !text.isEmpty {
+                        Button {
+                            store.setNote(nil, for: worker.id, day: day)
+                            onDone("已清除备注")
+                            dismiss()
+                        } label: {
+                            Text("清除")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Palette.rose)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(Capsule().fill(Color.white.opacity(0.55)))
+                                .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        store.setNote(trimmed, for: worker.id, day: day)
+                        onDone(trimmed.isEmpty ? "已清除备注" : "备注已保存")
+                        dismiss()
+                    } label: {
+                        Text("保存")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Capsule().fill(Palette.accent))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 10)
+        }
+        .presentationDetents([.height(340)])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            guard !didLoad else { return }
+            didLoad = true
+            text = store.note(worker.id, day) ?? ""
+            // 等 sheet 上移动画结束再拉键盘，否则键盘弹一半会被动画顶掉
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                focused = true
+            }
         }
     }
 }

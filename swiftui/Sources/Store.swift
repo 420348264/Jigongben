@@ -447,7 +447,9 @@ final class Store: ObservableObject {
         else { return [] }
 
         let weekday = cal.component(.weekday, from: first)   // 1 = 周日
-        let leading = (weekday - 1 + 7) % 7
+        // 表头是「一 二 三 四 五 六 日」，所以要按周一起点算前面补几格：
+        // 周一补 0 格、周二补 1 格……周日补 6 格。（之前用周日口径算，整月都错位一天）
+        let leading = (weekday - 2 + 7) % 7
         var cells: [Date?] = Array(repeating: nil, count: leading)
         for d in range {
             if let date = cal.date(byAdding: .day, value: d - 1, to: first) {

@@ -172,6 +172,35 @@ enum Fmt {
         return String(format: "%.1f", v)
     }
 
+    /// 把小数工日还原成「25天7小时」这种好读的形式。
+    ///
+    /// 23.8 工日 其实是 23.777… 四舍五入出来的，直接用小数会让人以为多出来的是零点几小时。
+    /// 这里先还原成总小时数（按 0.01 小时消除浮点误差），再按一天 hpd 小时拆成天 + 小时。
+    static func duration(days total: Double, hpd: Double) -> String {
+        guard total > 0, hpd > 0 else { return "0天" }
+        let hours = (total * hpd * 100).rounded() / 100
+        var wholeDays = floor(hours / hpd + 1e-9)
+        var rest = ((hours - wholeDays * hpd) * 100).rounded() / 100
+        if rest >= hpd - 0.005 {
+            wholeDays += 1
+            rest = 0
+        }
+        let d = Int(wholeDays)
+        if rest < 0.01 {
+            return d > 0 ? "\(d)天" : "0天"
+        }
+        if d == 0 { return "\(trimmed(rest))小时" }
+        return "\(d)天\(trimmed(rest))小时"
+    }
+
+    private static func trimmed(_ v: Double) -> String {
+        if v == v.rounded() { return String(Int(v)) }
+        var s = String(format: "%.2f", v)
+        while s.hasSuffix("0") { s.removeLast() }
+        if s.hasSuffix(".") { s.removeLast() }
+        return s
+    }
+
     static func money(_ v: Double) -> String {
         if v == v.rounded() { return String(Int(v)) }
         return String(format: "%.0f", v)

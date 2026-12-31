@@ -156,11 +156,11 @@ struct SummaryView: View {
         var lines: [String] = []
         lines.append("【记工汇总】\(rangeText)")
         for r in exportRows {
-            var line = "\(r.name)  \(Fmt.days(r.days)) 个工"
+            var line = "\(r.name)  \(Fmt.duration(days: r.days, hpd: store.data.hpd))"
             if let w = r.wage { line += "  \(Fmt.money(w)) 元" }
             lines.append(line)
         }
-        var totalLine = "合计  \(Fmt.days(grandDays)) 个工"
+        var totalLine = "合计  \(Fmt.duration(days: grandDays, hpd: store.data.hpd))"
         if hasWage { totalLine += "  \(Fmt.money(grandWage)) 元" }
         lines.append(totalLine)
         lines.append("（一天按 \(Fmt.days(store.data.hpd)) 小时折算）")
@@ -195,7 +195,10 @@ struct SummaryView: View {
 
     private var totalsCard: some View {
         HStack(spacing: 0) {
-            statBlock(title: "当月工日", value: Fmt.days(grandDays), unit: "工日", tint: Palette.accent)
+            statBlock(title: "当月工时",
+                      value: Fmt.duration(days: grandDays, hpd: store.data.hpd),
+                      unit: "",
+                      tint: Palette.accent)
             Divider().frame(height: 38).opacity(0.35)
             statBlock(title: hasWage ? "当月工资" : "出勤人数",
                       value: hasWage ? Fmt.money(grandWage) : String(workingCount),
@@ -215,10 +218,15 @@ struct SummaryView: View {
                 Text(value)
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .foregroundStyle(tint)
-                Text(unit)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Palette.inkSoft)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if !unit.isEmpty {
+                    Text(unit)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.inkSoft)
+                }
             }
+            .padding(.horizontal, 6)
         }
         .frame(maxWidth: .infinity)
     }
@@ -255,7 +263,7 @@ struct SummaryView: View {
                 Spacer()
 
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(Fmt.days(days)) 工日")
+                    Text(Fmt.duration(days: days, hpd: store.data.hpd))
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(days > 0 ? Palette.accent : Palette.inkSoft)
                     if let wage {
@@ -308,7 +316,7 @@ struct CalendarSheet: View {
     }
 
     private var subtitle: String {
-        var s = "本月 \(Fmt.days(monthDays)) 工日"
+        var s = "本月 \(Fmt.duration(days: monthDays, hpd: store.data.hpd))"
         if !noteDays.isEmpty { s += " · 备注 \(noteDays.count) 天" }
         return s
     }

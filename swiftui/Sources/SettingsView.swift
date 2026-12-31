@@ -54,7 +54,7 @@ struct SettingsView: View {
             Button("取消", role: .cancel) { editID = nil }
             Button("保存") { saveWorker() }
         } message: {
-            Text("日薪不填就只统计工日")
+            Text("日薪不填就只统计工时")
         }
     }
 
@@ -469,7 +469,7 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
             Spacer()
-            Text("v3.6 · iOS 27")
+            Text("v3.7 · iOS 27")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.inkSoft)
         }

@@ -98,7 +98,7 @@ struct SummaryExportCard: View {
 
     private var totals: some View {
         HStack(spacing: 0) {
-            totalBlock(title: "工日合计", value: Fmt.days(totalDays), unit: "工日", tint: accent)
+            totalBlock(title: "工时合计", value: Fmt.duration(days: totalDays, hpd: hpd), unit: "", tint: accent)
 
             Rectangle()
                 .fill(ink.opacity(0.08))
@@ -128,9 +128,13 @@ struct SummaryExportCard: View {
                 Text(value)
                     .font(.system(size: 25, weight: .bold, design: .rounded))
                     .foregroundStyle(tint)
-                Text(unit)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(inkSoft)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if !unit.isEmpty {
+                    Text(unit)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(inkSoft)
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -142,8 +146,8 @@ struct SummaryExportCard: View {
         HStack(spacing: 8) {
             Text("姓名")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("工日")
-                .frame(width: 76, alignment: .trailing)
+            Text("工时")
+                .frame(width: 88, alignment: .trailing)
             if totalWage != nil {
                 Text("工资")
                     .frame(width: 84, alignment: .trailing)
@@ -165,10 +169,12 @@ struct SummaryExportCard: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text(Fmt.days(row.days) + " 工")
+                Text(Fmt.duration(days: row.days, hpd: hpd))
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(row.days > 0 ? accent : inkSoft)
-                    .frame(width: 76, alignment: .trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(width: 88, alignment: .trailing)
 
                 if totalWage != nil {
                     Text(row.wage.map { Fmt.money($0) + " 元" } ?? "—")

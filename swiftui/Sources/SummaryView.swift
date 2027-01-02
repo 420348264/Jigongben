@@ -12,12 +12,20 @@ struct SummaryView: View {
     // 汇总口径改成一月一算：所有数字都只算当前选中的这个月
     private var grandDays: Double { store.monthUnits(month) }
 
+    /// 当月要展示的工人：在职的全部列出来，已删除的只在「当月有记录」时出现，
+    /// 这样一月份删掉不干的人，十二月的汇总里他的工时和工资仍然查得到。
+    private var monthWorkers: [Worker] {
+        store.data.workers.filter { w in
+            !w.isArchived || store.days(w.id, inMonthOf: month) > 0
+        }
+    }
+
     private var grandWage: Double {
-        store.data.workers.reduce(0) { $0 + (store.wage($1, inMonthOf: month) ?? 0) }
+        monthWorkers.reduce(0) { $0 + (store.wage($1, inMonthOf: month) ?? 0) }
     }
 
     private var hasWage: Bool {
-        store.data.workers.contains { $0.rate > 0 }
+        monthWorkers.contains { $0.rate > 0 }
     }
 
     private var workingCount: Int { store.monthWorkingCount(month) }
@@ -33,7 +41,7 @@ struct SummaryView: View {
 
                     GlassEffectContainer(spacing: 10) {
                         VStack(spacing: 10) {
-                            ForEach(store.data.workers) { worker in
+                            ForEach(monthWorkers) { worker in
                                 workerRow(worker)
                             }
                         }
@@ -76,7 +84,7 @@ struct SummaryView: View {
                 exportMenu
             }
 
-            Text("共 \(store.data.workers.count) 人 · 当月 \(workingCount) 人出勤")
+            Text("共 \(monthWorkers.count) 人 · 当月 \(workingCount) 人出勤")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
         }
@@ -116,7 +124,7 @@ struct SummaryView: View {
     }
 
     private var exportRows: [ExportRow] {
-        store.data.workers.map { w in
+        monthWorkers.map { w in
             let d = store.days(w.id, inMonthOf: month)
             return ExportRow(id: w.id,
                              name: w.name,

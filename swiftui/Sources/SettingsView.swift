@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var editID: String?
     @State private var editName = ""
     @State private var editRate = ""
+    @State private var pendingDelete: Worker?
 
     // 从文件恢复
     @StateObject private var filePicker = FilePickerCoordinator()
@@ -119,12 +120,12 @@ struct SettingsView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Palette.ink)
                 Spacer()
-                Text("\(store.data.workers.count) 人")
+                Text("\(store.activeWorkers.count) 人")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.inkSoft)
             }
 
-            ForEach(store.data.workers) { w in
+            ForEach(store.activeWorkers) { w in
                 HStack(spacing: 6) {
                     Button {
                         editName = w.name
@@ -151,8 +152,7 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
 
                     Button {
-                        store.removeWorker(w.id)
-                        flash("已删除 \(w.name)")
+                        pendingDelete = w
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 12, weight: .medium))
@@ -192,6 +192,21 @@ struct SettingsView: View {
         }
         .padding(16)
         .glassCard(cornerRadius: 22)
+        .alert("删除工人", isPresented: deleteAlertShown, presenting: pendingDelete) { w in
+            Button("取消", role: .cancel) { pendingDelete = nil }
+            Button("删除", role: .destructive) {
+                store.removeWorker(w.id)
+                pendingDelete = nil
+                flash("已删除 \(w.name)，历史工时保留")
+            }
+        } message: { w in
+            Text("删除后 \(w.name) 不再出现在记工页和工人列表，但历史工时、工资和备注都会保留，往月汇总里仍能看到。")
+        }
+    }
+
+    private var deleteAlertShown: Binding<Bool> {
+        Binding(get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } })
     }
 
     private func saveWorker() {
@@ -443,7 +458,7 @@ struct SettingsView: View {
             return
         }
         if store.importJSON(t) {
-            flash("已恢复：\(store.data.workers.count) 人，\(store.data.days.count) 天记录")
+            flash("已恢复：\(store.activeWorkers.count) 人，\(store.data.days.count) 天记录")
         } else {
             flash("这个备份不对，检查一下是否完整")
         }
@@ -469,7 +484,7 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.inkSoft)
             Spacer()
-            Text("v3.8 · iOS 27")
+            Text("v3.9 · iOS 27")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.inkSoft)
         }

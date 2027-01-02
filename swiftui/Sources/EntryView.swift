@@ -47,7 +47,7 @@ struct EntryView: View {
 
                     GlassEffectContainer(spacing: 10) {
                         VStack(spacing: 10) {
-                            ForEach(store.data.workers) { w in
+                            ForEach(store.activeWorkers) { w in
                                 workerCard(w)
                             }
                         }
@@ -453,7 +453,7 @@ struct EntryView: View {
                 if !wasComplete, store.allRecorded(dayKey) {
                     store.unlockedDays.remove(dayKey)
                     stopIdleTimer()
-                    flash("已记好全部 \(store.data.workers.count) 人 · 已上锁")
+                    flash("已记好全部 \(store.activeWorkers.count) 人 · 已上锁")
                 } else if n > 0 {
                     flash("已把 \(n) 人记为一天")
                 } else {

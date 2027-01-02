@@ -20,7 +20,11 @@ struct Worker: Identifiable, Codable, Equatable {
     var id: String
     var name: String
     var rate: Double
+    /// 已删除（停用）：记工页和设置页不再出现，但历史工时、工资、备注全部保留。
+    /// 用可选字段是为了兼容旧备份（旧数据没有这个键，读出来就是 nil）。
+    var archived: Bool? = nil
 
+    var isArchived: Bool { archived == true }
     var hasRate: Bool { rate > 0 }
 }
 
@@ -112,6 +116,9 @@ private enum SyncOutcome {
 final class Store: ObservableObject {
     @Published private(set) var data: StoreData
     @Published var unlockedDays: Set<String> = []
+
+    /// 还在干活的人：记工页、设置页只列这些；被删除的人留在 data.workers 里保存历史
+    var activeWorkers: [Worker] { data.workers.filter { !$0.isArchived } }
 
     /// iCloud 同步：本机是主存储，iCloud 只是镜像。任何情况下都不会用 iCloud 覆盖本机。
     @Published var iCloudFolderName: String?
@@ -468,30 +475,14 @@ final class Store: ObservableObject {
         save()
     }
 
+    /// 删除工人 = 标记停用，不删任何历史记录。
+    ///
+    /// 之前的做法是把工人和他所有的工时、备注一起删掉，导致一月份删人后，
+    /// 十二月的汇总里这个人的工时也消失了。现在保留在 data.workers 里，
+    /// 只是记工页和设置页不再显示；汇总按月份取「在职 + 当月有记录」的人。
     func removeWorker(_ id: String) {
-        data.workers.removeAll { $0.id == id }
-        for day in Array(data.days.keys) {
-            guard var rec = data.days[day] else { continue }
-            rec.removeValue(forKey: id)
-            if rec.isEmpty {
-                data.days.removeValue(forKey: day)
-            } else {
-                data.days[day] = rec
-            }
-        }
-        // 备注也跟着删掉，不然会留下找不到主人的孤儿文本
-        if var notes = data.notes {
-            for day in Array(notes.keys) {
-                var rec = notes[day] ?? [:]
-                rec.removeValue(forKey: id)
-                if rec.isEmpty {
-                    notes.removeValue(forKey: day)
-                } else {
-                    notes[day] = rec
-                }
-            }
-            data.notes = notes.isEmpty ? nil : notes
-        }
+        guard let i = data.workers.firstIndex(where: { $0.id == id }) else { return }
+        data.workers[i].archived = true
         save()
     }
 
@@ -521,10 +512,11 @@ final class Store: ObservableObject {
         return sum
     }
 
-    /// 这一天是不是每个工人都已经记过（休息也算记过），用于自动上锁
+    /// 这一天是不是每个还在干的工人都已经记过（休息也算记过），用于自动上锁
     func allRecorded(_ day: String) -> Bool {
-        guard !data.workers.isEmpty, let rec = data.days[day] else { return false }
-        return data.workers.allSatisfy { rec[$0.id] != nil }
+        let workers = activeWorkers
+        guard !workers.isEmpty, let rec = data.days[day] else { return false }
+        return workers.allSatisfy { rec[$0.id] != nil }
     }
 
     /// 把当天还没记的人统一记成一天，返回实际改动的人数
@@ -532,7 +524,7 @@ final class Store: ObservableObject {
     func fillAll(_ day: String) -> Int {
         var rec = data.days[day] ?? [:]
         var n = 0
-        for w in data.workers {
+        for w in activeWorkers {
             if rec[w.id] == nil {
                 rec[w.id] = .full
                 n += 1
